@@ -35,7 +35,7 @@ class CustomFontRecord {
         family == null ||
         fileName == null ||
         !RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id) ||
-        fileName != 'font-$id.ttf' ||
+        (fileName != 'font-$id.ttf' && fileName != 'font-$id.otf') ||
         family != 'WaffleishCustom_$id') {
       throw const FormatException('Invalid custom font record.');
     }
@@ -249,11 +249,12 @@ class AppearanceStore {
     }
 
     final id = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final extension = sourceName.toLowerCase().endsWith('.otf') ? 'otf' : 'ttf';
     final record = CustomFontRecord(
       id: id,
       name: name,
       family: 'WaffleishCustom_$id',
-      fileName: 'font-$id.ttf',
+      fileName: 'font-$id.$extension',
     );
     final destination = File('${_fontsDirectory.path}/${record.fileName}');
     final temporary = File('${destination.path}.tmp');
@@ -294,7 +295,8 @@ class AppearanceStore {
 
   bool _isSafeRecord(CustomFontRecord font) =>
       RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(font.id) &&
-      font.fileName == 'font-${font.id}.ttf' &&
+      (font.fileName == 'font-${font.id}.ttf' ||
+          font.fileName == 'font-${font.id}.otf') &&
       font.family == 'WaffleishCustom_${font.id}';
 
   Future<void> _registerFontBytes(String family, Uint8List bytes) async {
