@@ -78,6 +78,15 @@ renderPanel();
         containsAll(['primary-card', 'primary-button']),
       );
 
+      const inlineStyle = '<style>\\ndiv.primary-button { color: red; }\\n.pri';
+      final inlineSuggestions = SmartCompletion.complete(
+        text: inlineStyle,
+        prefix: 'pri',
+        cursor: inlineStyle.length,
+        documentName: 'index.html',
+      );
+      expect(inlineSuggestions.map((item) => item.label), contains('primary-button'));
+
       const stylesheet = '''
 .primary-button { color: red; }
 .pri
