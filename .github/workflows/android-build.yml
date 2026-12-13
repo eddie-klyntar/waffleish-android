@@ -1,0 +1,74 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Analyze, test and build Android packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Generate the Android host project on the runner. This keeps Android SDK
+      # files, Gradle wrappers and generated platform scaffolding out of Git.
+      - name: Generate Android host project
+        run: flutter create --platforms=android --org com.eddieklyntar --project-name waffleish .
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Check Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test --reporter expanded
+
+      - name: Build universal APK
+        run: flutter build apk --release
+
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: waffleish-android-universal-apk
+          if-no-files-found: error
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Build ABI-split APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload ABI-split APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: waffleish-android-abi-apks
+          if-no-files-found: error
+          path: build/app/outputs/flutter-apk/*-release.apk
+
+      - name: Build Play Store bundle
+        run: flutter build appbundle --release
+
+      - name: Upload Play Store bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: waffleish-android-aab
+          if-no-files-found: error
+          path: build/app/outputs/bundle/release/*.aab
