@@ -14,7 +14,7 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Detect and preserve UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252 and ISO-8859-1. Unsupported characters are never silently substituted when saving legacy encodings.
 - Detect CRLF, LF and CR newline styles, edit normalized text internally, and restore the detected style when saving.
 - A confirmation warning appears before opening text files at or above 10 MiB to make the memory cost visible.
-- Timestamped recovery history stores up to 20 distinct session checkpoints for 30 days. Changed sessions are checkpointed at five-minute intervals; app backgrounding and explicit recovery actions can force a checkpoint.
+- Timestamped recovery history stores up to 20 distinct session checkpoints for 30 days, within a 64 MiB total storage budget. Changed sessions are checkpointed at five-minute intervals; app backgrounding and explicit recovery actions can force a checkpoint.
 - Recovery history can preview and compare the active document, restore a full workspace, delete individual recovery points, or clear the history. A valid flushed temporary checkpoint is promoted after an interrupted write.
 - Each document restores its cursor/selection as well as its text, source URI, encoding, newline style, name and position in the workspace.
 - Document actions include rename (including the linked SAF file when available), duplicate as an independent unsaved document, close, close other documents and close all documents. Bulk closing asks once before discarding modified documents.
