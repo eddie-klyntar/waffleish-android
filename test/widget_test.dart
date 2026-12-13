@@ -33,12 +33,16 @@ void main() {
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
     await tester.pumpWidget(const WaffleishApp());
 
-    // Session restoration uses dart:io. Let real filesystem operations finish
-    // outside the widget test's fake-async clock, then render the ready state.
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+    // Session restoration uses dart:io. Wait in real time (not the
+    // widget test's fake-async clock) until both snapshot candidates are checked.
+    for (var attempt = 0;
+        attempt < 20 && find.text('waffleish').evaluate().isEmpty;
+        attempt++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
 
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
