@@ -34,6 +34,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
   RecoveryStore? _recoveryStore;
+  DateTime? _lastRecoveryCheckAt;
   int _activeIndex = 0;
   double _fontSize = 16;
   bool _smartSuggestions = true;
@@ -56,7 +57,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _editor.removeListener(_handleEditorControllerChange);
     _cancelScheduledPersistence();
-    unawaited(_persistSession());
+    unawaited(_persistSession(createRecoverySnapshot: true));
     _editor.dispose();
     _focus.dispose();
     super.dispose();
@@ -208,16 +209,24 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       debugPrint('Waffleish session save failed: $error');
     }
 
-    try {
-      final recovery = _recoveryStore;
-      if (recovery != null) {
-        await recovery.checkpoint(
-          snapshot,
-          force: createRecoverySnapshot,
-        );
+    final now = DateTime.now();
+    final shouldCheckRecovery = createRecoverySnapshot ||
+        _lastRecoveryCheckAt == null ||
+        now.difference(_lastRecoveryCheckAt!) >= const Duration(minutes: 1);
+    if (shouldCheckRecovery) {
+      _lastRecoveryCheckAt = now;
+      try {
+        final recovery = _recoveryStore;
+        if (recovery != null) {
+          await recovery.checkpoint(
+            snapshot,
+            now: now,
+            force: createRecoverySnapshot,
+          );
+        }
+      } catch (error) {
+        debugPrint('Waffleish recovery checkpoint failed: $error');
       }
-    } catch (error) {
-      debugPrint('Waffleish recovery checkpoint failed: $error');
     }
   }
 
@@ -1059,7 +1068,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     );
     final value = TextEditingValue(
       text: duplicate.content,
-      selection: TextSelection.collapsed(offset: duplicate.content.length),
+      selection: _selectionForDocument(duplicate),
     );
     setState(() {
       _documents.add(duplicate);
@@ -2009,7 +2018,7 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
       title: const Text('Recovery history'),
       content: SizedBox(
         width: 460,
-        height: 500,
+        height: 440,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -2144,7 +2153,7 @@ class _RecoveryCompareDialog extends StatelessWidget {
       title: Text('Compare · $name'),
       content: SizedBox(
         width: 460,
-        height: 480,
+        height: 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
