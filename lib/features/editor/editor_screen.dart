@@ -466,6 +466,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       String? updatedUri = document.uri;
 
       if (document.parentUri != null) {
+        final trackedFile = await saf.child(
+          document.parentUri!,
+          [document.name],
+        );
+        if (trackedFile == null || trackedFile.uri != document.uri) {
+          throw StateError(
+            'The original file is missing or has been replaced. Use Save As to choose a new destination.',
+          );
+        }
         final savedFile = await saf.writeFileBytes(
           document.parentUri!,
           document.name,
@@ -514,38 +523,35 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<String?> _requestFileName(String suggestedName) async {
-    final controller = TextEditingController(text: suggestedName);
-    try {
-      return await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('File name'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'document.txt',
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+  Future<String?> _requestFileName(String suggestedName) {
+    var fileName = suggestedName;
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('File name'),
+        content: TextFormField(
+          initialValue: suggestedName,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'document.txt',
+            border: OutlineInputBorder(),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Continue'),
-            ),
-          ],
+          onChanged: (value) => fileName = value,
+          onFieldSubmitted: (value) =>
+              Navigator.pop(dialogContext, value.trim()),
         ),
-      );
-    } finally {
-      controller.dispose();
-    }
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, fileName.trim()),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool> _confirmOverwrite(String name) async {
