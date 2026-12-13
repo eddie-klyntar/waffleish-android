@@ -20,6 +20,18 @@ class MarkupTagAutoCloseFormatter extends TextInputFormatter {
     'meta', 'param', 'source', 'track', 'wbr',
   };
 
+  bool _hasUnclosedQuote(String attributes) {
+    String? activeQuote;
+    for (final character in attributes.split('')) {
+      if (activeQuote == null && (character == '"' || character == "'")) {
+        activeQuote = character;
+      } else if (activeQuote == character) {
+        activeQuote = null;
+      }
+    }
+    return activeQuote != null;
+  }
+
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
@@ -54,7 +66,8 @@ class MarkupTagAutoCloseFormatter extends TextInputFormatter {
     final name = tag.group(1)!;
     final attributes = tag.group(2)!;
     final lowerName = name.toLowerCase();
-    if (attributes.trimRight().endsWith('/') ||
+    if (_hasUnclosedQuote(attributes) ||
+        attributes.trimRight().endsWith('/') ||
         _voidElements.contains(lowerName)) {
       return newValue;
     }
