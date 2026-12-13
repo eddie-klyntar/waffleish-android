@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/editor_document.dart';
@@ -146,15 +146,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Future<void> _openDocuments() async {
     try {
-      final result = await FilePicker.pickFiles(
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: [
           'txt', 'text', 'srt', 'vtt', 'md', 'csv', 'log', 'json',
           'xml', 'html', 'css', 'js', 'dart', 'go', 'py',
         ],
       );
-      if (!mounted || result == null) return;
-      for (final file in result.files) {
+      if (!mounted || files.isEmpty) return;
+      for (final file in files) {
         final content = utf8.decode(await file.readAsBytes(), allowMalformed: true);
         if (!mounted) return;
         final found = _documents.indexWhere((doc) => doc.name == file.name && doc.content == content);
