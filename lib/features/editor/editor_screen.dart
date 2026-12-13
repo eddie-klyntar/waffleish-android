@@ -1386,7 +1386,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           bytes: bytes,
           existingFonts: draft.customFonts,
         );
-        await store.registerFont(imported);
+        try {
+          await store.registerFont(imported);
+        } catch (_) {
+          await store.deleteFont(imported);
+          rethrow;
+        }
         importedDuringPreview.add(imported);
         preview(
           draft.copyWith(
