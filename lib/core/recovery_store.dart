@@ -107,8 +107,8 @@ class RecoveryStore {
   Future<List<RecoveryEntry>> list() async {
     await _writeQueue;
     await directory.create(recursive: true);
-    final entries = await _listUnlocked();
     await _cleanupUnlocked(DateTime.now());
+    final entries = await _listUnlocked();
     return List<RecoveryEntry>.unmodifiable(entries);
   }
 
