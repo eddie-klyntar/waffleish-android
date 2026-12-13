@@ -78,23 +78,49 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         content: '',
       );
 
+  TextSelection _selectionForDocument(EditorDocument document) {
+    int clampOffset(int? offset) =>
+        (offset ?? document.content.length)
+            .clamp(0, document.content.length)
+            .toInt();
+    return TextSelection(
+      baseOffset: clampOffset(document.selectionBaseOffset),
+      extentOffset: clampOffset(document.selectionExtentOffset),
+    );
+  }
+
+  int _selectionBase(TextEditingValue value) =>
+      value.selection.isValid ? value.selection.baseOffset : value.text.length;
+
+  int _selectionExtent(TextEditingValue value) =>
+      value.selection.isValid ? value.selection.extentOffset : value.text.length;
+
   EditorHistory _historyFor(EditorDocument document) =>
       _histories.putIfAbsent(document.id, () {
         final history = EditorHistory();
         history.reset(TextEditingValue(
           text: document.content,
-          selection: TextSelection.collapsed(offset: document.content.length),
+          selection: _selectionForDocument(document),
         ));
         return history;
       });
 
   void _handleEditorControllerChange() {
-    if (_loading) {
-      return;
-    }
+    if (_loading) return;
     final document = _active;
-    if (document != null && _editor.text == document.content) {
-      _historyFor(document).updateSelection(_editor.selection);
+    if (document == null || _editor.text != document.content) return;
+
+    final selection = _editor.selection;
+    _historyFor(document).updateSelection(selection);
+    final base = _selectionBase(_editor.value);
+    final extent = _selectionExtent(_editor.value);
+    if (document.selectionBaseOffset != base ||
+        document.selectionExtentOffset != extent) {
+      _documents[_activeIndex] = document.copyWith(
+        selectionBaseOffset: base,
+        selectionExtentOffset: extent,
+      );
+      _schedulePersistence();
     }
   }
 
@@ -326,6 +352,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value.text,
+        selectionBaseOffset: _selectionBase(value),
+        selectionExtentOffset: _selectionExtent(value),
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
@@ -343,6 +371,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value.text,
+        selectionBaseOffset: _selectionBase(value),
+        selectionExtentOffset: _selectionExtent(value),
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
@@ -385,7 +415,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final nextValue = _historyFor(next).currentValue ??
         TextEditingValue(
           text: next.content,
-          selection: TextSelection.collapsed(offset: next.content.length),
+          selection: _selectionForDocument(next),
         );
     setState(() {
       _activeIndex = index;
@@ -1021,6 +1051,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       encoding: original.encoding,
       lineEnding: original.lineEnding,
       hasBom: original.hasBom,
+      selectionBaseOffset: original.selectionBaseOffset,
+      selectionExtentOffset: original.selectionExtentOffset,
       isDirty: true,
     );
     final value = TextEditingValue(
@@ -1355,6 +1387,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 case 'recoveryHistory':
                   unawaited(_showRecoveryHistory());
                   break;
+                case 'renameActive':
+                  unawaited(_renameDocument(_activeIndex));
+                  break;
+                case 'duplicateActive':
+                  _duplicateDocument(_activeIndex);
+                  break;
+                case 'closeAll':
+                  unawaited(_closeAllDocuments());
+                  break;
                 case 'settings':
                   _showSettings();
                   break;
@@ -1450,6 +1491,30 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   child: ListTile(
                     leading: Icon(Icons.text_fields),
                     title: Text('Text format…'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'renameActive',
+                  child: ListTile(
+                    leading: Icon(Icons.drive_file_rename_outline),
+                    title: Text('Rename document'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'duplicateActive',
+                  child: ListTile(
+                    leading: Icon(Icons.copy_all_outlined),
+                    title: Text('Duplicate document'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'closeAll',
+                  child: ListTile(
+                    leading: Icon(Icons.clear_all),
+                    title: Text('Close all documents'),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
