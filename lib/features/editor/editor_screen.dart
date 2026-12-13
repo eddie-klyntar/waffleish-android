@@ -792,6 +792,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           IconButton(tooltip: 'Open file', onPressed: _openDocuments, icon: const Icon(Icons.folder_open_outlined)),
           IconButton(tooltip: 'Save / export', onPressed: _saveDocument, icon: const Icon(Icons.save_outlined)),
           PopupMenuButton<String>(
+            key: const ValueKey('editor-actions-menu'),
+            tooltip: 'Editor actions',
             onSelected: (value) {
               switch (value) {
                 case 'undo':

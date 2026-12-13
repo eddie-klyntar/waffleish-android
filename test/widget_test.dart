@@ -46,8 +46,10 @@ void main() {
   }
 
   Future<void> openOverflow(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.more_vert).first);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('Editor actions'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Undo'), findsOneWidget);
   }
 
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
@@ -68,12 +70,14 @@ void main() {
     await openOverflow(tester);
     expect(find.text('Undo'), findsOneWidget);
     await tester.tap(find.text('Undo').first);
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(controller.text, '');
 
     await openOverflow(tester);
     expect(find.text('Redo'), findsOneWidget);
     await tester.tap(find.text('Redo').first);
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(controller.text, 'hello world');
   });
@@ -89,17 +93,21 @@ void main() {
 
     await openOverflow(tester);
     await tester.tap(find.text('Find & Replace').first);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Replace all'), findsOneWidget);
 
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(1), 'hello');
     await tester.enterText(fields.at(2), 'bye');
     await tester.pump();
     await tester.tap(find.text('Replace all'));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(controller.text, 'bye bye');
 
     await tester.tap(find.text('Close'));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     await openOverflow(tester);
     await tester.tap(find.text('Undo').first);
