@@ -24,7 +24,9 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Select All, Cut, Copy and Paste actions in the editor overflow menu.
 - Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+F and Ctrl+H shortcuts for hardware keyboards.
 - Delimiter pairing supports wrapping selected text and skipping an existing closing bracket or quote.
-- Document-local word suggestions, ranked by frequency.
+- Context-aware, document-local completion: recurring words, identifiers and declarations are ranked from the active document; markup tags are suggested while typing tag names in HTML, XML, SVG, JSX, Vue and Svelte files; CSS classes are sourced from local class/className attributes and selectors.
+- Cursor-aware completion refreshes when the caret moves and never mixes suggestions across open documents. Suggestions are inserted only after an explicit tap.
+- Optional automatic closing markup tags inserts the matching closer when > is typed. It is disabled by default and skips void/self-closing elements, unfinished quoted attributes and existing matching closers.
 - Editor text-size control and live line, word and character statistics.
 - GitHub Actions builds universal APK, ABI-split APKs, and an Android App Bundle.
 
@@ -37,7 +39,7 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 | Plain-text editing | Core editor | Initial implementation |
 | Multiple documents | Tabs and session state | Mobile document strip |
 | Open / Save / Save As | Native desktop dialogs and backend | SAF source tracking; Save, Save As and Export copy are distinct |
-| Smart completion | Active-document identifiers, words, declarations, markup tags and CSS classes | Basic document-local word suggestions |
+| Smart completion | Active-document identifiers, words, declarations, markup tags and CSS classes | Context-aware words/declarations, markup tags and CSS classes; optional auto-close tags |
 | Bracket and quote pairing | Optional, including selection wrapping and closer skipping | Pairing, selection wrapping and closer skipping implemented |
 | Find / Replace | Find support | Find next/previous, replace one/all implemented |
 | Undo / Redo | Native editor history | Bounded per-document history implemented |
