@@ -11,6 +11,8 @@ class EditorDocument {
     this.encoding = 'utf8',
     this.lineEnding = 'lf',
     this.hasBom = false,
+    this.selectionBaseOffset,
+    this.selectionExtentOffset,
     this.isDirty = false,
   });
 
@@ -22,6 +24,8 @@ class EditorDocument {
   final String encoding;
   final String lineEnding;
   final bool hasBom;
+  final int? selectionBaseOffset;
+  final int? selectionExtentOffset;
   final bool isDirty;
 
   EditorDocument copyWith({
@@ -32,6 +36,8 @@ class EditorDocument {
     String? encoding,
     String? lineEnding,
     bool? hasBom,
+    int? selectionBaseOffset,
+    int? selectionExtentOffset,
     bool? isDirty,
     bool clearUri = false,
     bool clearParentUri = false,
@@ -45,6 +51,8 @@ class EditorDocument {
       encoding: encoding ?? this.encoding,
       lineEnding: lineEnding ?? this.lineEnding,
       hasBom: hasBom ?? this.hasBom,
+      selectionBaseOffset: selectionBaseOffset ?? this.selectionBaseOffset,
+      selectionExtentOffset: selectionExtentOffset ?? this.selectionExtentOffset,
       isDirty: isDirty ?? this.isDirty,
     );
   }
@@ -58,6 +66,8 @@ class EditorDocument {
         'encoding': encoding,
         'lineEnding': lineEnding,
         'hasBom': hasBom,
+        'selectionBaseOffset': selectionBaseOffset,
+        'selectionExtentOffset': selectionExtentOffset,
         'isDirty': isDirty,
       };
 
@@ -70,6 +80,8 @@ class EditorDocument {
         encoding: json['encoding'] as String? ?? 'utf8',
         lineEnding: json['lineEnding'] as String? ?? 'lf',
         hasBom: json['hasBom'] as bool? ?? false,
+        selectionBaseOffset: json['selectionBaseOffset'] as int?,
+        selectionExtentOffset: json['selectionExtentOffset'] as int?,
         isDirty: json['isDirty'] as bool? ?? false,
       );
 }
