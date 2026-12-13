@@ -4,13 +4,20 @@ import '../core/appearance_engine.dart';
 import '../features/editor/editor_screen.dart';
 
 class WaffleishApp extends StatefulWidget {
-  const WaffleishApp({super.key});
+  const WaffleishApp({super.key, this.catalog});
+
+  /// Optional preloaded catalogue for deterministic widget tests.
+  /// Production launches omit this and load the bundled catalogue normally.
+  final AppearanceCatalog? catalog;
   @override
   State<WaffleishApp> createState() => _WaffleishAppState();
 }
 
 class _WaffleishAppState extends State<WaffleishApp> {
-  late final Future<AppearanceCatalog> _catalogFuture = AppearanceCatalog.load();
+  late final Future<AppearanceCatalog> _catalogFuture =
+      widget.catalog == null
+          ? AppearanceCatalog.load()
+          : Future<AppearanceCatalog>.value(widget.catalog!);
   AppearanceSelection _selection = const AppearanceSelection();
 
   void _updateAppearance(AppearanceSelection value) {
