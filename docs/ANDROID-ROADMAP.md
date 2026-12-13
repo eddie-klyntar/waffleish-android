@@ -72,7 +72,7 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 **Focus:** build trust around multiple documents and interrupted work.
 
-- Create immutable timestamped full-session recovery checkpoints. Automatic checkpoints are deduplicated, rate-limited to a five-minute interval after changes and retained for up to 30 days / 20 snapshots.
+- Create immutable timestamped full-session recovery checkpoints. Automatic checkpoints are deduplicated, rate-limited to a five-minute interval after changes and retained for up to 30 days / 20 snapshots, with a 64 MiB total storage budget. The newest valid checkpoint is preserved even when it alone exceeds that budget.
 - Force a checkpoint when the app is backgrounded or detached and before a recovery restore. Recover a completely flushed temporary checkpoint after an interrupted rename; ignore corrupt entries and clean expired/excess snapshots safely.
 - Browse recovery history, compare the current active document with a selected recovery version, restore a complete workspace, delete individual entries or clear recovery history.
 - Persist active document, document order, names, source/parent URIs, encoding, newline style, BOM state and per-document cursor/selection offsets.
