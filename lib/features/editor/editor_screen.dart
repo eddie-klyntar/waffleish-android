@@ -1821,6 +1821,7 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
           _selectedId = _entries.isEmpty ? null : _entries.first.id;
         }
         _loading = false;
+        _working = false;
       });
     } catch (error) {
       if (!mounted) return;
@@ -1843,7 +1844,9 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
     final dirtyCount = documents.where((document) => document.isDirty).length;
     final activeIndex = documents.isEmpty
         ? -1
-        : entry.snapshot.activeIndex.clamp(0, documents.length - 1);
+        : entry.snapshot.activeIndex
+            .clamp(0, documents.length - 1)
+            .toInt();
     final activeName =
         activeIndex < 0 ? 'Empty session' : documents[activeIndex].name;
     final dirtyText = dirtyCount == 0
