@@ -143,7 +143,7 @@ void main() {
       await expectLater(
         store.importFont(
           sourceName: 'large.ttf',
-          bytes: Uint8List(store.maxFontBytes + 1),
+          bytes: Uint8List(AppearanceStore.maxFontBytes + 1),
           existingFonts: const [],
         ),
         throwsStateError,
