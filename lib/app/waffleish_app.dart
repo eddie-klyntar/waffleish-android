@@ -1,40 +1,53 @@
 import 'package:material_ui/material_ui.dart';
-
+import '../core/appearance_catalog.dart';
+import '../core/appearance_engine.dart';
 import '../features/editor/editor_screen.dart';
 
-class WaffleishApp extends StatelessWidget {
+class WaffleishApp extends StatefulWidget {
   const WaffleishApp({super.key});
+  @override
+  State<WaffleishApp> createState() => _WaffleishAppState();
+}
+
+class _WaffleishAppState extends State<WaffleishApp> {
+  late final Future<AppearanceCatalog> _catalogFuture = AppearanceCatalog.load();
+  AppearanceSelection _selection = const AppearanceSelection();
+
+  void _updateAppearance(AppearanceSelection value) {
+    if (mounted) setState(() => _selection = value);
+  }
 
   @override
-  Widget build(BuildContext context) {
-    const seed = Color(0xFFB7A4FF);
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: Brightness.dark,
-      surface: const Color(0xFF15151B),
-    );
-
-    return MaterialApp(
-      title: 'Waffleish',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
-        scaffoldBackgroundColor: const Color(0xFF101015),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF101015),
-          foregroundColor: Color(0xFFF1EFF8),
-          elevation: 0,
-          centerTitle: false,
+  Widget build(BuildContext context) => FutureBuilder<AppearanceCatalog>(
+    future: _catalogFuture,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return MaterialApp(
+        title: 'Waffleish', debugShowCheckedModeBanner: false,
+        home: Scaffold(body: Center(child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.palette_outlined, size: 42),
+            const SizedBox(height: 16),
+            const Text('Appearance catalogue could not be loaded.'),
+            const SizedBox(height: 8),
+            Text('${snapshot.error}', textAlign: TextAlign.center),
+          ]),
+        ))));
+      final catalog = snapshot.data;
+      if (catalog == null) return MaterialApp(
+        title: 'Waffleish', debugShowCheckedModeBanner: false,
+        theme: ThemeData.dark(useMaterial3: true),
+        home: const Scaffold(body: Center(child: CircularProgressIndicator())));
+      final resolved = AppearanceEngine.resolve(catalog, _selection);
+      return AppearanceScope(
+        appearance: resolved,
+        child: MaterialApp(
+          title: 'Waffleish', debugShowCheckedModeBanner: false,
+          theme: resolved.toThemeData(),
+          home: EditorScreen(catalog: catalog, appearance: _selection,
+            onAppearanceChanged: _updateAppearance),
         ),
-        dividerColor: const Color(0xFF2A2932),
-        textSelectionTheme: const TextSelectionThemeData(
-          cursorColor: seed,
-          selectionColor: Color(0x665F4DA8),
-          selectionHandleColor: seed,
-        ),
-      ),
-      home: const EditorScreen(),
-    );
-  }
+      );
+    },
+  );
 }
