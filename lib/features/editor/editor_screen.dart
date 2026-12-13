@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:saf/saf.dart';
 
+import '../../core/appearance_store.dart';
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
 import '../../core/markup_tag_auto_close_formatter.dart';
@@ -35,9 +37,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
   RecoveryStore? _recoveryStore;
+  AppearanceStore? _appearanceStore;
+  TypographySettings _typographySettings = TypographySettings();
   DateTime? _lastRecoveryCheckAt;
   int _activeIndex = 0;
-  double _fontSize = 16;
   bool _smartSuggestions = true;
   bool _pairDelimiters = true;
   bool _autoCloseMarkupTags = false;
@@ -179,6 +182,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _recoveryStore = RecoveryStore(
         directory: Directory('${directory.path}/recovery-history'),
       );
+      _appearanceStore = AppearanceStore(
+        directory: Directory('${directory.path}/appearance'),
+      );
+      _typographySettings = await _appearanceStore!.load();
       final saved = await store.restore();
       if (saved != null) {
         _documents.addAll(saved.documents);
