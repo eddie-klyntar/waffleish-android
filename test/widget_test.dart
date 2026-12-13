@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,13 +44,6 @@ void main() {
     }
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
-  }
-
-  Future<void> openOverflow(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Editor actions'));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    expect(find.text('Undo'), findsOneWidget);
   }
 
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
