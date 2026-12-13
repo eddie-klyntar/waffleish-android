@@ -4,7 +4,7 @@ import 'appearance_catalog.dart';
 
 class ResolvedAppearance {
   const ResolvedAppearance({required this.theme, required this.style, required this.palette,
-    required this.geometry, required this.isDark, required this.overrides});
+    required this.geometry, required this.tokens, required this.isDark, required this.overrides});
   final ThemeDefinition theme;
   final StyleDefinition style;
   final Map<String, String> palette, geometry, overrides, tokens;
