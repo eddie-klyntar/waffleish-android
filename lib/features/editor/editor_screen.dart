@@ -83,9 +83,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     } catch (_) {
       // Ignore a damaged recovery file and start with a clean document.
     }
-    if (_documents.isEmpty) _documents.add(_blankDocument());
+    if (_documents.isEmpty) {
+      _documents.add(_blankDocument());
+    }
     _editor.text = _active!.content;
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() => _loading = false);
+    }
   }
 
   Future<void> _persistSession() async {
@@ -107,7 +111,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   void _onTextChanged(String value) {
-    if (_documents.isEmpty) return;
+    if (_documents.isEmpty) {
+      return;
+    }
     _documents[_activeIndex] = _documents[_activeIndex].copyWith(
       content: value,
       isDirty: true,
@@ -123,7 +129,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   void _activate(int index) {
-    if (index < 0 || index >= _documents.length) return;
+    if (index < 0 || index >= _documents.length) {
+      return;
+    }
     setState(() {
       _activeIndex = index;
       _editor.text = _documents[index].content;
@@ -153,10 +161,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           'xml', 'html', 'css', 'js', 'dart', 'go', 'py',
         ],
       );
-      if (!mounted || files.isEmpty) return;
+      if (!mounted || files.isEmpty) {
+        return;
+      }
       for (final file in files) {
         final content = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-        if (!mounted) return;
+        if (!mounted) {
+          return;
+        }
         final found = _documents.indexWhere((doc) => doc.name == file.name && doc.content == content);
         if (found >= 0) {
           _activate(found);
@@ -182,7 +194,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Future<void> _saveDocument() async {
     final document = _active;
-    if (document == null) return;
+    if (document == null) {
+      return;
+    }
     final suggestedName = document.name.toLowerCase().endsWith('.txt')
         ? document.name
         : '${document.name}.txt';
@@ -193,9 +207,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         mimeType: 'text/plain',
         bytes: Uint8List.fromList(utf8.encode(document.content)),
       );
-      if (!mounted || location == null) return;
+      if (!mounted || location == null) {
+        return;
+      }
       final index = _documents.indexWhere((item) => item.id == document.id);
-      if (index < 0) return;
+      if (index < 0) {
+        return;
+      }
       final savedName = location.pathSegments.isEmpty
           ? suggestedName
           : Uri.decodeComponent(location.pathSegments.last);
@@ -241,13 +259,21 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           ],
         ),
       );
-      if (!mounted || discard != true) return;
+      if (!mounted || discard != true) {
+        return;
+      }
     }
     setState(() {
       _documents.removeAt(index);
-      if (_documents.isEmpty) _documents.add(_blankDocument());
-      if (index < _activeIndex) _activeIndex--;
-      if (_activeIndex >= _documents.length) _activeIndex = _documents.length - 1;
+      if (_documents.isEmpty) {
+        _documents.add(_blankDocument());
+      }
+      if (index < _activeIndex) {
+        _activeIndex--;
+      }
+      if (_activeIndex >= _documents.length) {
+        _activeIndex = _documents.length - 1;
+      }
       _activeIndex = math.max(0, _activeIndex);
       _editor.text = _documents[_activeIndex].content;
       _suggestions = const [];
@@ -256,7 +282,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   void _findNext(String query) {
-    if (query.isEmpty) return;
+    if (query.isEmpty) {
+      return;
+    }
     final text = _editor.text;
     final start = _editor.selection.isValid ? _editor.selection.end : 0;
     var index = text.toLowerCase().indexOf(query.toLowerCase(), start);
@@ -299,7 +327,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   void _message(String text) {
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
