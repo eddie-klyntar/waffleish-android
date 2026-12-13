@@ -531,109 +531,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   Future<void> _showFindReplace() async {
-    final query = TextEditingController();
-    final replacement = TextEditingController();
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, refresh) {
-          final matches = TextSearch.findAll(_editor.text, query.text).length;
-          return AlertDialog(
-            title: const Text('Find & Replace'),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 380,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      key: const ValueKey('find-query-field'),
-                      controller: query,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Find',
-                        hintText: 'Text to find',
-                      ),
-                      onChanged: (_) => refresh(() {}),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      key: const ValueKey('replace-value-field'),
-                      controller: replacement,
-                      decoration: const InputDecoration(
-                        labelText: 'Replace with',
-                        hintText: 'Replacement text',
-                      ),
-                      onChanged: (_) => refresh(() {}),
-                    ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '$matches matches',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      alignment: WrapAlignment.start,
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        TextButton(
-                          onPressed: query.text.isEmpty
-                              ? null
-                              : () {
-                                  _findMatch(query.text, backwards: true);
-                                  refresh(() {});
-                                },
-                          child: const Text('Previous'),
-                        ),
-                        TextButton(
-                          onPressed: query.text.isEmpty
-                              ? null
-                              : () {
-                                  _findMatch(query.text);
-                                  refresh(() {});
-                                },
-                          child: const Text('Next'),
-                        ),
-                        TextButton(
-                          onPressed: query.text.isEmpty
-                              ? null
-                              : () {
-                                  _replaceOne(query.text, replacement.text);
-                                  refresh(() {});
-                                },
-                          child: const Text('Replace'),
-                        ),
-                        FilledButton(
-                          onPressed: query.text.isEmpty
-                              ? null
-                              : () {
-                                  _replaceAll(query.text, replacement.text);
-                                  refresh(() {});
-                                },
-                          child: const Text('Replace all'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
+      builder: (dialogContext) => _FindReplaceDialog(
+        countMatches: (query) =>
+            TextSearch.findAll(_editor.text, query).length,
+        onFindPrevious: (query) => _findMatch(query, backwards: true),
+        onFindNext: _findMatch,
+        onReplaceOne: _replaceOne,
+        onReplaceAll: _replaceAll,
       ),
     );
-    query.dispose();
-    replacement.dispose();
     if (mounted) {
       _focus.requestFocus();
     }
@@ -1045,4 +953,128 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               style: const TextStyle(fontSize: 10, color: Colors.white38)),
         ]),
       );
+}
+
+
+class _FindReplaceDialog extends StatefulWidget {
+  const _FindReplaceDialog({
+    required this.countMatches,
+    required this.onFindPrevious,
+    required this.onFindNext,
+    required this.onReplaceOne,
+    required this.onReplaceAll,
+  });
+
+  final int Function(String query) countMatches;
+  final void Function(String query) onFindPrevious;
+  final void Function(String query) onFindNext;
+  final void Function(String query, String replacement) onReplaceOne;
+  final int Function(String query, String replacement) onReplaceAll;
+
+  @override
+  State<_FindReplaceDialog> createState() => _FindReplaceDialogState();
+}
+
+class _FindReplaceDialogState extends State<_FindReplaceDialog> {
+  final _query = TextEditingController();
+  final _replacement = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _replacement.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.text;
+    final replacement = _replacement.text;
+    final matches = widget.countMatches(query);
+
+    return AlertDialog(
+      title: const Text('Find & Replace'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const ValueKey('find-query-field'),
+                controller: _query,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Find',
+                  hintText: 'Text to find',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('replace-value-field'),
+                controller: _replacement,
+                decoration: const InputDecoration(
+                  labelText: 'Replace with',
+                  hintText: 'Replacement text',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$matches matches',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.start,
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: query.isEmpty
+                        ? null
+                        : () => widget.onFindPrevious(query),
+                    child: const Text('Previous'),
+                  ),
+                  TextButton(
+                    onPressed:
+                        query.isEmpty ? null : () => widget.onFindNext(query),
+                    child: const Text('Next'),
+                  ),
+                  TextButton(
+                    onPressed: query.isEmpty
+                        ? null
+                        : () {
+                            widget.onReplaceOne(query, replacement);
+                            setState(() {});
+                          },
+                    child: const Text('Replace'),
+                  ),
+                  FilledButton(
+                    onPressed: query.isEmpty
+                        ? null
+                        : () {
+                            widget.onReplaceAll(query, replacement);
+                            setState(() {});
+                          },
+                    child: const Text('Replace all'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
 }
