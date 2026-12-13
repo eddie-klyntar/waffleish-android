@@ -68,15 +68,18 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ### 0.4.0 — Session, recovery and workspace
 
+**Status:** implemented in source with automated recovery-store and session-metadata tests; GitHub Actions and real-device process-death validation are the remaining gates.
+
 **Focus:** build trust around multiple documents and interrupted work.
 
-- Recovery history with timestamped snapshots, restore/compare and safe cleanup.
-- More robust autosave scheduling and recovery after process death, force-stop and low-storage conditions.
-- Persist active document, document order, names and relevant per-document state.
-- Improve tab/document management: rename, close others, close all, duplicate detection and unsaved-change handling.
-- Introduce lightweight workspace profiles only after document/session behaviour is stable.
+- Create immutable timestamped full-session recovery checkpoints. Automatic checkpoints are deduplicated, rate-limited to a five-minute interval after changes and retained for up to 30 days / 20 snapshots.
+- Force a checkpoint when the app is backgrounded or detached and before a recovery restore. Recover a completely flushed temporary checkpoint after an interrupted rename; ignore corrupt entries and clean expired/excess snapshots safely.
+- Browse recovery history, compare the current active document with a selected recovery version, restore a complete workspace, delete individual entries or clear recovery history.
+- Persist active document, document order, names, source/parent URIs, encoding, newline style, BOM state and per-document cursor/selection offsets.
+- Improve document management: rename linked SAF files where supported, duplicate into an independent unsaved document, close other documents, close all documents, detect already-open source URIs and confirm once before bulk-discarding modified documents.
+- Lightweight workspace profiles remain deferred until recovery and document lifecycle behaviour are proven on real devices.
 
-**Completion gate:** deterministic tests cover interrupted writes, corrupt snapshots, restore ordering and recovery cleanup; real-device process-death tests recover the expected drafts.
+**Completion gate:** CI formatting, analysis, unit/widget tests and all Android package builds pass. Real-device checks still need to verify process-death restoration, cleanup under low storage, local/cloud providers and SAF rename behaviour.
 
 ### 0.5.0 — Smart completion parity
 
@@ -132,4 +135,4 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ## Current baseline
 
-The 0.3.0 Android implementation includes the editor shell, multiple documents, SAF-backed source tracking, Save / Save As / Export copy, explicit overwrite confirmation, UTF-8/UTF-16/Windows-1252/ISO-8859-1 codecs, CRLF/LF/CR newline-style handling, durable app-private session recovery, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.
+The 0.4.0 Android implementation includes the editor shell, multiple documents, SAF-backed source tracking, Save / Save As / Export copy, explicit overwrite confirmation, supported text encodings and newline-style handling, durable app-private session recovery, timestamped recovery history, cursor/selection restoration, recovery compare/restore/cleanup, document rename/duplicate/close operations, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.
