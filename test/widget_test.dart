@@ -32,7 +32,14 @@ void main() {
 
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
     await tester.pumpWidget(const WaffleishApp());
-    await tester.pumpAndSettle();
+
+    // Do not use pumpAndSettle: editable text fields can keep scheduling
+    // frames for cursor blinking after the editor is already ready.
+    for (var attempt = 0;
+        attempt < 20 && find.text('waffleish').evaluate().isEmpty;
+        attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
