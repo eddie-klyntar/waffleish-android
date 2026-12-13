@@ -2,7 +2,7 @@
 
 A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The desktop Wails v2 / Go application remains a separate product; this repository is an Android-focused implementation of its plain-text editing philosophy and Minimal Mode direction.
 
-> **Development status:** version 0.3.0 adds Storage Access Framework-backed opening and saving, separate Save / Save As / Export copy workflows, explicit overwrite confirmation, text encoding support and newline-style preservation. The editing essentials and durable multi-document session recovery from 0.1.2 remain in place. The Android edition is still a staged port, not feature-parity with desktop.
+> **Development status:** version 0.4.0 adds timestamped recovery history, restore and compare, bounded retention, safer cleanup, per-document cursor restoration, and expanded document management. The v0.3.0 file workflows and durable multi-document session recovery remain in place. The Android edition is still a staged port, not feature-parity with desktop.
 
 ## Current implementation
 
@@ -14,6 +14,10 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Detect and preserve UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252 and ISO-8859-1. Unsupported characters are never silently substituted when saving legacy encodings.
 - Detect CRLF, LF and CR newline styles, edit normalized text internally, and restore the detected style when saving.
 - A confirmation warning appears before opening text files at or above 10 MiB to make the memory cost visible.
+- Timestamped recovery history stores up to 20 distinct session checkpoints for 30 days, within a 64 MiB total storage budget. Changed sessions are checkpointed at five-minute intervals; app backgrounding and explicit recovery actions can force a checkpoint.
+- Recovery history can preview and compare the active document, restore a full workspace, delete individual recovery points, or clear the history. A valid flushed temporary checkpoint is promoted after an interrupted write.
+- Each document restores its cursor/selection as well as its text, source URI, encoding, newline style, name and position in the workspace.
+- Document actions include rename (including the linked SAF file when available), duplicate as an independent unsaved document, close, close other documents and close all documents. Bulk closing asks once before discarding modified documents.
 - Serialized, atomic snapshot writes with a recoverable temporary snapshot to reduce corruption and stale-write risks.
 - Per-document undo/redo history, bounded to 400 snapshots per document, with word-level typing grouping, repeated-backspace grouping and atomic command boundaries.
 - Find next/previous, replace one and replace all; search is case-insensitive by default.
@@ -38,7 +42,7 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 | Find / Replace | Find support | Find next/previous, replace one/all implemented |
 | Undo / Redo | Native editor history | Bounded per-document history implemented |
 | Clipboard actions | Native editor actions | Select All, Cut, Copy, Paste implemented |
-| Autosave / recovery | Autosave, snapshots and recovery history | Frequent app-private session checkpoints; recovery history planned |
+| Autosave / recovery | Autosave, snapshots and recovery history | App-private session checkpoints, bounded recovery history, restore/compare and cleanup implemented |
 | Encoding and line endings | UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252, ISO-8859-1; CRLF/LF/CR | Supported encodings and detected newline styles implemented |
 | Themes and styles | 100 colour themes and 162 interface styles in the supplied desktop status | Mobile theme system planned |
 | Typography | Detailed per-target typography settings | Basic editor size control |
@@ -47,7 +51,7 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 
 The staged update plan, priorities, dependencies and completion gates live in [docs/ANDROID-ROADMAP.md](docs/ANDROID-ROADMAP.md).
 
-Version 0.3.0 focuses on file handling and format fidelity. The next milestone is session and recovery improvements: timestamped recovery history, document management and stronger process-death safeguards.
+Version 0.4.0 focuses on session, recovery and workspace reliability. Lightweight workspace profiles remain deferred until recovery history and document lifecycle behaviour have been validated on real devices.
 
 ## Build locally
 
@@ -76,7 +80,7 @@ Build outputs are attached to the workflow run as downloadable artifacts. CI sig
 
 ## Storage and privacy
 
-Document drafts and session metadata are stored in the application's private support directory. Opening and saving documents uses Android's Storage Access Framework. Waffleish stores the granted document or directory URIs in its private session snapshot and does not request broad storage access. Document contents are not sent to a cloud service by this implementation.
+Document drafts, session metadata and the bounded recovery history are stored in the application's private support directory. Opening and saving documents uses Android's Storage Access Framework. Waffleish stores the granted document or directory URIs in its private session snapshot and does not request broad storage access. Document contents are not sent to a cloud service by this implementation.
 
 ## Scope guardrails
 

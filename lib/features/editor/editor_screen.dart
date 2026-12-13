@@ -10,6 +10,7 @@ import 'package:saf/saf.dart';
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
 import '../../core/pairing_text_input_formatter.dart';
+import '../../core/recovery_store.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
 import '../../core/text_search.dart';
@@ -32,6 +33,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? _autosave;
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
+  RecoveryStore? _recoveryStore;
+  DateTime? _lastRecoveryCheckAt;
   int _activeIndex = 0;
   double _fontSize = 16;
   bool _smartSuggestions = true;
@@ -54,7 +57,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _editor.removeListener(_handleEditorControllerChange);
     _cancelScheduledPersistence();
-    unawaited(_persistSession());
+    unawaited(_persistSession(createRecoverySnapshot: true));
     _editor.dispose();
     _focus.dispose();
     super.dispose();
@@ -66,7 +69,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _cancelScheduledPersistence();
-      unawaited(_persistSession());
+      unawaited(_persistSession(createRecoverySnapshot: true));
     }
   }
 
@@ -76,23 +79,49 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         content: '',
       );
 
+  TextSelection _selectionForDocument(EditorDocument document) {
+    int clampOffset(int? offset) =>
+        (offset ?? document.content.length)
+            .clamp(0, document.content.length)
+            .toInt();
+    return TextSelection(
+      baseOffset: clampOffset(document.selectionBaseOffset),
+      extentOffset: clampOffset(document.selectionExtentOffset),
+    );
+  }
+
+  int _selectionBase(TextEditingValue value) =>
+      value.selection.isValid ? value.selection.baseOffset : value.text.length;
+
+  int _selectionExtent(TextEditingValue value) =>
+      value.selection.isValid ? value.selection.extentOffset : value.text.length;
+
   EditorHistory _historyFor(EditorDocument document) =>
       _histories.putIfAbsent(document.id, () {
         final history = EditorHistory();
         history.reset(TextEditingValue(
           text: document.content,
-          selection: TextSelection.collapsed(offset: document.content.length),
+          selection: _selectionForDocument(document),
         ));
         return history;
       });
 
   void _handleEditorControllerChange() {
-    if (_loading) {
-      return;
-    }
+    if (_loading) return;
     final document = _active;
-    if (document != null && _editor.text == document.content) {
-      _historyFor(document).updateSelection(_editor.selection);
+    if (document == null || _editor.text != document.content) return;
+
+    final selection = _editor.selection;
+    _historyFor(document).updateSelection(selection);
+    final base = _selectionBase(_editor.value);
+    final extent = _selectionExtent(_editor.value);
+    if (document.selectionBaseOffset != base ||
+        document.selectionExtentOffset != extent) {
+      _documents[_activeIndex] = document.copyWith(
+        selectionBaseOffset: base,
+        selectionExtentOffset: extent,
+      );
+      _schedulePersistence();
     }
   }
 
@@ -126,6 +155,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       final directory = await getApplicationSupportDirectory();
       final store = SessionStore(directory: directory);
       _sessionStore = store;
+      _recoveryStore = RecoveryStore(
+        directory: Directory('${directory.path}/recovery-history'),
+      );
       final saved = await store.restore();
       if (saved != null) {
         _documents.addAll(saved.documents);
@@ -151,26 +183,122 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _persistSession() async {
-    if (_loading || _documents.isEmpty) {
-      return;
-    }
+  SessionSnapshot _currentSessionSnapshot() => SessionSnapshot(
+        documents: _documents,
+        activeIndex: _activeIndex,
+      );
 
+  Future<void> _persistSession({
+    bool createRecoverySnapshot = false,
+  }) async {
+    if (_loading || _documents.isEmpty) return;
+
+    final snapshot = _currentSessionSnapshot();
     try {
       var store = _sessionStore;
       if (store == null) {
-        store = SessionStore(directory: await getApplicationSupportDirectory());
+        final directory = await getApplicationSupportDirectory();
+        store = SessionStore(directory: directory);
         _sessionStore = store;
+        _recoveryStore ??= RecoveryStore(
+          directory: Directory('${directory.path}/recovery-history'),
+        );
       }
-
-      await store.save(SessionSnapshot(
-        documents: _documents,
-        activeIndex: _activeIndex,
-      ));
+      await store.save(snapshot);
     } catch (error) {
-      // Session recovery is best-effort; the user-selected export is separate.
       debugPrint('Waffleish session save failed: $error');
     }
+
+    final now = DateTime.now();
+    final shouldCheckRecovery = createRecoverySnapshot ||
+        _lastRecoveryCheckAt == null ||
+        now.difference(_lastRecoveryCheckAt!) >= const Duration(minutes: 1);
+    if (shouldCheckRecovery) {
+      _lastRecoveryCheckAt = now;
+      try {
+        final recovery = _recoveryStore;
+        if (recovery != null) {
+          await recovery.checkpoint(
+            snapshot,
+            now: now,
+            force: createRecoverySnapshot,
+          );
+        }
+      } catch (error) {
+        debugPrint('Waffleish recovery checkpoint failed: $error');
+        if (createRecoverySnapshot) {
+          _message('Could not create a recovery point. Check available storage.');
+        }
+      }
+    }
+  }
+
+  Future<void> _showRecoveryHistory() async {
+    await _persistSession(createRecoverySnapshot: true);
+    if (!mounted) return;
+    final recovery = _recoveryStore;
+    if (recovery == null) {
+      _message('Recovery history is not available right now.');
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _RecoveryHistoryDialog(
+        store: recovery,
+        currentSnapshot: _currentSessionSnapshot(),
+        onRestore: _restoreRecoverySnapshot,
+      ),
+    );
+  }
+
+  Future<void> _restoreRecoverySnapshot(SessionSnapshot snapshot) async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Restore recovery point?'),
+        content: Text(
+          'This replaces the current workspace with ${snapshot.documents.length} '
+          'document(s). A recovery point of the current workspace will be kept first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || discard != true) return;
+
+    _cancelScheduledPersistence();
+    await _persistSession(createRecoverySnapshot: true);
+    if (!mounted) return;
+
+    final restoredDocuments = snapshot.documents.toList();
+    if (restoredDocuments.isEmpty) {
+      restoredDocuments.add(_blankDocument());
+    }
+    final restoredIndex = math.max(
+      0,
+      math.min(snapshot.activeIndex, restoredDocuments.length - 1),
+    );
+
+    setState(() {
+      _documents
+        ..clear()
+        ..addAll(restoredDocuments);
+      _activeIndex = restoredIndex;
+      _resetDocumentHistories();
+      _editor.value = _historyFor(_active!).currentValue!;
+      _suggestions = const [];
+    });
+    unawaited(_persistSession());
+    _message('Recovery point restored.');
   }
 
   void _cancelScheduledPersistence() {
@@ -208,6 +336,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value,
+        selectionBaseOffset: _selectionBase(_editor.value),
+        selectionExtentOffset: _selectionExtent(_editor.value),
         isDirty: _isDirtyAfterEdit(document, value),
       );
       _refreshSuggestions(value, _editor.selection);
@@ -236,6 +366,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value.text,
+        selectionBaseOffset: _selectionBase(value),
+        selectionExtentOffset: _selectionExtent(value),
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
@@ -253,6 +385,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value.text,
+        selectionBaseOffset: _selectionBase(value),
+        selectionExtentOffset: _selectionExtent(value),
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
@@ -295,7 +429,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final nextValue = _historyFor(next).currentValue ??
         TextEditingValue(
           text: next.content,
-          selection: TextSelection.collapsed(offset: next.content.length),
+          selection: _selectionForDocument(next),
         );
     setState(() {
       _activeIndex = index;
@@ -746,47 +880,229 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _focus.requestFocus();
   }
 
-  Future<void> _closeDocument(int index) async {
-    final document = _documents[index];
-    if (document.isDirty) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Unsaved changes'),
-          content: Text('Close ${document.name} and discard its unsaved changes?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Discard')),
-          ],
-        ),
-      );
-      if (!mounted || discard != true) {
-        return;
-      }
+  Future<bool> _confirmClosingDocuments(
+    List<EditorDocument> documents,
+  ) async {
+    final dirtyCount = documents.where((document) => document.isDirty).length;
+    if (dirtyCount == 0) return true;
+
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Unsaved documents'),
+            content: Text(
+              dirtyCount == 1
+                  ? 'One document has unsaved changes. Close it and discard those changes?'
+                  : '$dirtyCount documents have unsaved changes. Close them and discard those changes?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Discard and close'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<bool> _closeDocuments(Set<String> documentIds) async {
+    final closing = _documents
+        .where((document) => documentIds.contains(document.id))
+        .toList();
+    if (closing.isEmpty) return true;
+    if (!await _confirmClosingDocuments(closing) || !mounted) return false;
+
+    final currentId = _active?.id;
+    final previousIndex = _activeIndex;
+    for (final document in closing) {
+      _histories.remove(document.id);
+      _savedContents.remove(document.id);
+      _savedFormats.remove(document.id);
     }
-    final removed = _documents[index];
-    _histories.remove(removed.id);
-    _savedContents.remove(removed.id);
-    _savedFormats.remove(removed.id);
+
+    final remaining = _documents
+        .where((document) => !documentIds.contains(document.id))
+        .toList();
+    if (remaining.isEmpty) {
+      final blank = _blankDocument();
+      remaining.add(blank);
+      _savedContents[blank.id] = '';
+      _savedFormats[blank.id] = _formatSignature(blank);
+    }
+
+    final stillActive = currentId == null
+        ? -1
+        : remaining.indexWhere((document) => document.id == currentId);
+    final nextIndex = stillActive >= 0
+        ? stillActive
+        : math.min(previousIndex, remaining.length - 1);
+
     setState(() {
-      _documents.removeAt(index);
-      if (_documents.isEmpty) {
-        final blank = _blankDocument();
-        _documents.add(blank);
-        _savedContents[blank.id] = '';
-        _historyFor(blank);
-      }
-      if (index < _activeIndex) {
-        _activeIndex--;
-      }
-      if (_activeIndex >= _documents.length) {
-        _activeIndex = _documents.length - 1;
-      }
-      _activeIndex = math.max(0, _activeIndex);
-      _editor.value = _historyFor(_documents[_activeIndex]).currentValue!;
+      _documents
+        ..clear()
+        ..addAll(remaining);
+      _activeIndex = math.max(0, nextIndex);
+      _editor.value = _historyFor(_active!).currentValue!;
       _suggestions = const [];
     });
     unawaited(_persistSession());
+    return true;
+  }
+
+  Future<void> _closeDocument(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    await _closeDocuments({_documents[index].id});
+  }
+
+  Future<void> _closeOtherDocuments(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    final keepId = _documents[index].id;
+    final ids = _documents
+        .where((document) => document.id != keepId)
+        .map((document) => document.id)
+        .toSet();
+    final closed = await _closeDocuments(ids);
+    if (!mounted || !closed) return;
+    final keepIndex =
+        _documents.indexWhere((document) => document.id == keepId);
+    if (keepIndex >= 0) _activate(keepIndex);
+  }
+
+  Future<void> _closeAllDocuments() async {
+    await _closeDocuments(_documents.map((document) => document.id).toSet());
+  }
+
+  String _newDocumentId() {
+    var id = DateTime.now().microsecondsSinceEpoch.toString();
+    var suffix = 1;
+    while (_documents.any((document) => document.id == id)) {
+      id = '${DateTime.now().microsecondsSinceEpoch}-$suffix';
+      suffix++;
+    }
+    return id;
+  }
+
+  Future<String?> _requestDocumentName(String initialName) {
+    var name = initialName;
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rename document'),
+        content: TextFormField(
+          initialValue: initialName,
+          autofocus: true,
+          onChanged: (value) => name = value,
+          onFieldSubmitted: (value) =>
+              Navigator.pop(dialogContext, value.trim()),
+          decoration: const InputDecoration(
+            labelText: 'Document name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, name.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _renameDocument(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    final document = _documents[index];
+    final name = await _requestDocumentName(document.name);
+    if (!mounted || name == null || name == document.name) return;
+    if (name.isEmpty || name.contains('/') || name.contains(String.fromCharCode(92))) {
+      _message('Enter a valid document name without folder separators.');
+      return;
+    }
+
+    try {
+      var updatedUri = document.uri;
+      if (document.uri != null) {
+        final renamed = await Saf().rename(document.uri!, name);
+        updatedUri = renamed.uri;
+      }
+      if (!mounted) return;
+      final currentIndex =
+          _documents.indexWhere((item) => item.id == document.id);
+      if (currentIndex < 0) return;
+      setState(() {
+        _documents[currentIndex] =
+            _documents[currentIndex].copyWith(name: name, uri: updatedUri);
+      });
+      unawaited(_persistSession());
+      _message('Renamed to $name');
+    } catch (error) {
+      _message('Could not rename this document: $error');
+    }
+  }
+
+  void _duplicateDocument(int index) {
+    if (index < 0 || index >= _documents.length) return;
+    final original = _documents[index];
+    var name = '${original.name} copy';
+    var suffix = 2;
+    while (_documents.any((document) => document.name == name)) {
+      name = '${original.name} copy $suffix';
+      suffix++;
+    }
+
+    final duplicate = EditorDocument(
+      id: _newDocumentId(),
+      name: name,
+      content: original.content,
+      encoding: original.encoding,
+      lineEnding: original.lineEnding,
+      hasBom: original.hasBom,
+      selectionBaseOffset: original.selectionBaseOffset,
+      selectionExtentOffset: original.selectionExtentOffset,
+      isDirty: true,
+    );
+    final value = TextEditingValue(
+      text: duplicate.content,
+      selection: _selectionForDocument(duplicate),
+    );
+    setState(() {
+      _documents.add(duplicate);
+      _activeIndex = _documents.length - 1;
+      _historyFor(duplicate).reset(value);
+      _editor.value = value;
+      _suggestions = const [];
+    });
+    _focus.requestFocus();
+    unawaited(_persistSession());
+  }
+
+  void _handleDocumentMenu(int index, String action) {
+    switch (action) {
+      case 'rename':
+        unawaited(_renameDocument(index));
+        break;
+      case 'duplicate':
+        _duplicateDocument(index);
+        break;
+      case 'close':
+        unawaited(_closeDocument(index));
+        break;
+      case 'closeOthers':
+        unawaited(_closeOtherDocuments(index));
+        break;
+      case 'closeAll':
+        unawaited(_closeAllDocuments());
+        break;
+    }
   }
 
   void _findMatch(String query, {bool backwards = false}) {
@@ -1083,6 +1399,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 case 'fileFormat':
                   unawaited(_showFileFormatSettings());
                   break;
+                case 'recoveryHistory':
+                  unawaited(_showRecoveryHistory());
+                  break;
+                case 'renameActive':
+                  unawaited(_renameDocument(_activeIndex));
+                  break;
+                case 'duplicateActive':
+                  _duplicateDocument(_activeIndex);
+                  break;
+                case 'closeAll':
+                  unawaited(_closeAllDocuments());
+                  break;
                 case 'settings':
                   _showSettings();
                   break;
@@ -1182,6 +1510,38 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   ),
                 ),
                 const PopupMenuItem(
+                  value: 'renameActive',
+                  child: ListTile(
+                    leading: Icon(Icons.drive_file_rename_outline),
+                    title: Text('Rename document'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'duplicateActive',
+                  child: ListTile(
+                    leading: Icon(Icons.copy_all_outlined),
+                    title: Text('Duplicate document'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'closeAll',
+                  child: ListTile(
+                    leading: Icon(Icons.clear_all),
+                    title: Text('Close all documents'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'recoveryHistory',
+                  child: ListTile(
+                    leading: Icon(Icons.history),
+                    title: Text('Recovery history'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
                   value: 'settings',
                   child: ListTile(
                     leading: Icon(Icons.tune),
@@ -1271,7 +1631,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   Widget _documentStrip() => SizedBox(
-        height: 46,
+        height: 48,
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           scrollDirection: Axis.horizontal,
@@ -1286,16 +1646,100 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               child: Container(
                 padding: const EdgeInsets.only(left: 11, right: 4),
                 decoration: BoxDecoration(
-                  color: selected ? const Color(0xFF282631) : const Color(0xFF19181F),
+                  color: selected
+                      ? const Color(0xFF282631)
+                      : const Color(0xFF19181F),
                   borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: selected ? const Color(0xFF66569B) : const Color(0xFF292832)),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFF66569B)
+                        : const Color(0xFF292832),
+                  ),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (doc.isDirty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.circle, size: 7, color: Color(0xFFB7A4FF))),
-                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 145), child: Text(doc.name, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: selected ? Colors.white : Colors.white60))),
-                  const SizedBox(width: 4),
-                  InkWell(onTap: () => _closeDocument(index), child: const Padding(padding: EdgeInsets.all(5), child: Icon(Icons.close, size: 14, color: Colors.white54))),
+                  if (doc.isDirty)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Icon(
+                        Icons.circle,
+                        size: 7,
+                        color: Color(0xFFB7A4FF),
+                      ),
+                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 145),
+                    child: Text(
+                      doc.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: selected ? Colors.white : Colors.white60,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  PopupMenuButton<String>(
+                    tooltip: 'Document actions',
+                    padding: EdgeInsets.zero,
+                    iconSize: 17,
+                    icon: const Icon(Icons.more_vert, color: Colors.white54),
+                    onSelected: (value) => _handleDocumentMenu(index, value),
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: ListTile(
+                          leading: Icon(Icons.drive_file_rename_outline),
+                          title: Text('Rename'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'duplicate',
+                        child: ListTile(
+                          leading: Icon(Icons.copy_all_outlined),
+                          title: Text('Duplicate'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'close',
+                        child: ListTile(
+                          leading: Icon(Icons.close),
+                          title: Text('Close'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'closeOthers',
+                        child: ListTile(
+                          leading: Icon(Icons.tab_unselected),
+                          title: Text('Close other documents'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'closeAll',
+                        child: ListTile(
+                          leading: Icon(Icons.clear_all),
+                          title: Text('Close all documents'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
+                  ),
+                  InkWell(
+                    onTap: () => _closeDocument(index),
+                    borderRadius: BorderRadius.circular(20),
+                    child: const Padding(
+                      padding: EdgeInsets.all(5),
+                      child: Icon(
+                        Icons.close,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ),
                 ]),
               ),
             );
@@ -1335,6 +1779,440 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       );
 }
 
+
+class _RecoveryHistoryDialog extends StatefulWidget {
+  const _RecoveryHistoryDialog({
+    required this.store,
+    required this.currentSnapshot,
+    required this.onRestore,
+  });
+
+  final RecoveryStore store;
+  final SessionSnapshot currentSnapshot;
+  final Future<void> Function(SessionSnapshot snapshot) onRestore;
+
+  @override
+  State<_RecoveryHistoryDialog> createState() => _RecoveryHistoryDialogState();
+}
+
+class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
+  List<RecoveryEntry> _entries = const [];
+  String? _selectedId;
+  bool _loading = true;
+  bool _working = false;
+
+  RecoveryEntry? get _selected {
+    for (final entry in _entries) {
+      if (entry.id == _selectedId) return entry;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEntries();
+  }
+
+  Future<void> _loadEntries() async {
+    setState(() => _loading = true);
+    try {
+      final entries = await widget.store.list();
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        if (!_entries.any((entry) => entry.id == _selectedId)) {
+          _selectedId = _entries.isEmpty ? null : _entries.first.id;
+        }
+        _loading = false;
+        _working = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Could not load recovery history: $error')),
+      );
+    }
+  }
+
+  String _formatTimestamp(DateTime value) {
+    final local = value.toLocal();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  String _entrySummary(RecoveryEntry entry) {
+    final documents = entry.snapshot.documents;
+    final dirtyCount = documents.where((document) => document.isDirty).length;
+    final activeIndex = documents.isEmpty
+        ? -1
+        : entry.snapshot.activeIndex
+            .clamp(0, documents.length - 1)
+            .toInt();
+    final activeName =
+        activeIndex < 0 ? 'Empty session' : documents[activeIndex].name;
+    final dirtyText = dirtyCount == 0
+        ? 'all saved'
+        : '$dirtyCount modified';
+    return '${documents.length} document(s) · $dirtyText · active: $activeName';
+  }
+
+  Future<void> _createCheckpoint() async {
+    setState(() => _working = true);
+    try {
+      final entry = await widget.store.checkpoint(
+        widget.currentSnapshot,
+        force: true,
+      );
+      await _loadEntries();
+      if (mounted) {
+        setState(() {
+          _selectedId = entry?.id ?? _selectedId;
+          _working = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _working = false);
+      _showMessage('Could not create a recovery point: $error');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _compareSelected() async {
+    final entry = _selected;
+    if (entry == null) return;
+    final currentDocuments = widget.currentSnapshot.documents;
+    final currentIndex = currentDocuments.isEmpty
+        ? -1
+        : widget.currentSnapshot.activeIndex
+            .clamp(0, currentDocuments.length - 1);
+    if (currentIndex < 0) {
+      _showMessage('The current session has no active document to compare.');
+      return;
+    }
+
+    final current = currentDocuments[currentIndex];
+    EditorDocument? recovered;
+    for (final document in entry.snapshot.documents) {
+      if (document.id == current.id) {
+        recovered = document;
+        break;
+      }
+    }
+    recovered ??= _matchingRecoveredDocument(entry, current);
+    if (recovered == null) {
+      _showMessage('This recovery point does not contain the current document.');
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _RecoveryCompareDialog(
+        name: current.name,
+        currentText: current.content,
+        recoveredText: recovered!.content,
+        recoveredAt: entry.createdAt,
+      ),
+    );
+  }
+
+  EditorDocument? _matchingRecoveredDocument(
+    RecoveryEntry entry,
+    EditorDocument current,
+  ) {
+    for (final document in entry.snapshot.documents) {
+      if (current.uri != null && document.uri == current.uri) return document;
+    }
+    for (final document in entry.snapshot.documents) {
+      if (document.name == current.name) return document;
+    }
+    return null;
+  }
+
+  Future<void> _restoreSelected() async {
+    final entry = _selected;
+    if (entry == null) return;
+    setState(() => _working = true);
+    try {
+      await widget.onRestore(entry.snapshot);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _working = false);
+      _showMessage('Could not restore this recovery point: $error');
+    }
+  }
+
+  Future<void> _deleteSelected() async {
+    final entry = _selected;
+    if (entry == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete recovery point?'),
+        content: Text(
+          'Delete the recovery point from ${_formatTimestamp(entry.createdAt)}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _working = true);
+    try {
+      await widget.store.delete(entry.id);
+      await _loadEntries();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _working = false);
+      _showMessage('Could not delete this recovery point: $error');
+    }
+  }
+
+  Future<void> _clearHistory() async {
+    if (_entries.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Clear recovery history?'),
+        content: const Text(
+          'This permanently deletes all recovery points. The current session is not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Clear history'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _working = true);
+    try {
+      await widget.store.clear();
+      await _loadEntries();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _working = false);
+      _showMessage('Could not clear recovery history: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = _selected;
+    return AlertDialog(
+      title: const Text('Recovery history'),
+      content: SizedBox(
+        width: 460,
+        height: 440,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_entries.length} saved recovery point(s)',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _working ? null : _createCheckpoint,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Save point'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Expanded(
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_entries.isEmpty)
+              const Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.history, size: 36, color: Colors.white38),
+                      SizedBox(height: 10),
+                      Text('No recovery points yet'),
+                      SizedBox(height: 4),
+                      Text(
+                        'Waffleish creates them as you work and when the app is backgrounded.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              Expanded(
+                child: ListView.separated(
+                  itemCount: _entries.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final entry = _entries[index];
+                    return ListTile(
+                      dense: true,
+                      selected: entry.id == _selectedId,
+                      leading: const Icon(Icons.restore),
+                      title: Text(_formatTimestamp(entry.createdAt)),
+                      subtitle: Text(
+                        _entrySummary(entry),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => setState(() => _selectedId = entry.id),
+                    );
+                  },
+                ),
+              ),
+            if (selected != null) ...[
+              const Divider(height: 18),
+              Text(
+                'Selected point',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _entrySummary(selected),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 6,
+                children: [
+                  TextButton(
+                    onPressed: _working ? null : _deleteSelected,
+                    child: const Text('Delete'),
+                  ),
+                  TextButton(
+                    onPressed: _working ? null : _compareSelected,
+                    child: const Text('Compare'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _working ? null : _restoreSelected,
+                    icon: const Icon(Icons.restore, size: 18),
+                    label: const Text('Restore'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _working || _entries.isEmpty ? null : _clearHistory,
+          child: const Text('Clear history'),
+        ),
+        TextButton(
+          onPressed: _working ? null : () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecoveryCompareDialog extends StatelessWidget {
+  const _RecoveryCompareDialog({
+    required this.name,
+    required this.currentText,
+    required this.recoveredText,
+    required this.recoveredAt,
+  });
+
+  final String name;
+  final String currentText;
+  final String recoveredText;
+  final DateTime recoveredAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final identical = currentText == recoveredText;
+    return AlertDialog(
+      title: Text('Compare · $name'),
+      content: SizedBox(
+        width: 460,
+        height: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              identical
+                  ? 'The current and recovered text are identical.'
+                  : 'The current and recovered text are different.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Recovery point: ${recoveredAt.toLocal()}',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+            const Divider(height: 20),
+            Expanded(
+              child: ListView(
+                children: [
+                  Text(
+                    'CURRENT VERSION',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    currentText.isEmpty ? '(Empty document)' : currentText,
+                  ),
+                  const Divider(height: 28),
+                  Text(
+                    'RECOVERED VERSION',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    recoveredText.isEmpty
+                        ? '(Empty document)'
+                        : recoveredText,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
 
 class _FindReplaceDialog extends StatefulWidget {
   const _FindReplaceDialog({

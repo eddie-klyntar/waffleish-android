@@ -28,6 +28,8 @@ void main() {
           id: 'draft-1',
           name: 'Untitled 1',
           content: 'An unsaved note\nwith multiple lines.',
+          selectionBaseOffset: 4,
+          selectionExtentOffset: 10,
           isDirty: true,
         ),
         EditorDocument(
@@ -54,6 +56,8 @@ void main() {
     expect(restored.documents, hasLength(3));
     expect(restored.documents[0].content, 'An unsaved note\nwith multiple lines.');
     expect(restored.documents[0].isDirty, isTrue);
+    expect(restored.documents[0].selectionBaseOffset, 4);
+    expect(restored.documents[0].selectionExtentOffset, 10);
     expect(restored.documents[1].name, 'ideas.txt');
     expect(restored.documents[1].uri, 'content://provider/document/2');
     expect(restored.documents[1].content, 'Opened file contents');

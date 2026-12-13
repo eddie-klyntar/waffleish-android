@@ -12,6 +12,8 @@ void main() {
       encoding: 'utf16Le',
       lineEnding: 'crlf',
       hasBom: true,
+      selectionBaseOffset: 4,
+      selectionExtentOffset: 9,
       isDirty: true,
     );
 
@@ -24,6 +26,8 @@ void main() {
     expect(restored.encoding, 'utf16Le');
     expect(restored.lineEnding, 'crlf');
     expect(restored.hasBom, isTrue);
+    expect(restored.selectionBaseOffset, 4);
+    expect(restored.selectionExtentOffset, 9);
     expect(restored.isDirty, isTrue);
   });
 
@@ -39,6 +43,8 @@ void main() {
     expect(restored.encoding, 'utf8');
     expect(restored.lineEnding, 'lf');
     expect(restored.hasBom, isFalse);
+    expect(restored.selectionBaseOffset, isNull);
+    expect(restored.selectionExtentOffset, isNull);
     expect(restored.parentUri, isNull);
   });
 
