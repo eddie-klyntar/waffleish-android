@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
+import 'package:saf/saf.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -13,6 +14,7 @@ import '../../core/pairing_text_input_formatter.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
 import '../../core/text_search.dart';
+import '../../core/text_file_codec.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key});
@@ -27,6 +29,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   final _documents = <EditorDocument>[];
   final _histories = <String, EditorHistory>{};
   final _savedContents = <String, String>{};
+  final _savedFormats = <String, String>{};
   Timer? _autosave;
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
@@ -97,17 +100,26 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void _resetDocumentHistories() {
     _histories.clear();
     _savedContents.clear();
+    _savedFormats.clear();
     for (final document in _documents) {
       _historyFor(document);
       if (!document.isDirty) {
         _savedContents[document.id] = document.content;
+        _savedFormats[document.id] = _formatSignature(document);
       }
     }
   }
 
+  String _formatSignature(EditorDocument document) =>
+      '${document.encoding}|${document.lineEnding}|${document.hasBom}';
+
   bool _isDirtyAfterEdit(EditorDocument document, String content) {
     final savedContent = _savedContents[document.id];
-    return savedContent == null ? true : savedContent != content;
+    final savedFormat = _savedFormats[document.id];
+    return savedContent == null ||
+        savedFormat == null ||
+        savedContent != content ||
+        savedFormat != _formatSignature(document);
   }
 
   Future<void> _restoreSession() async {
@@ -297,6 +309,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void _newDocument() {
     final document = _blankDocument();
     _savedContents[document.id] = '';
+    _savedFormats[document.id] = _formatSignature(document);
     final value = _historyFor(document).currentValue!;
     setState(() {
       _documents.add(document);
@@ -308,87 +321,395 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     unawaited(_persistSession());
   }
 
+  Future<bool> _confirmLargeFile(SafDocumentFile file) async {
+    const threshold = 10 * 1024 * 1024;
+    if (file.length < threshold) return true;
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Large text file'),
+            content: Text(
+              '\${file.name} is \${(file.length / (1024 * 1024)).toStringAsFixed(1)} MB. '
+              'Large documents can use substantial memory while editing. Continue?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Open'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<TextEncoding?> _chooseFallbackEncoding() {
+    return showDialog<TextEncoding>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose text encoding'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final encoding in TextEncoding.values)
+              ListTile(
+                title: Text(encoding.label),
+                onTap: () => Navigator.pop(dialogContext, encoding),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<DecodedText?> _decodeFile(Uint8List bytes) async {
+    try {
+      return TextFileCodec.decode(bytes);
+    } on FormatException catch (error) {
+      if (!error.message.toString().startsWith('This file is not valid UTF-8')) {
+        rethrow;
+      }
+      final fallback = await _chooseFallbackEncoding();
+      if (!mounted || fallback == null) return null;
+      return TextFileCodec.decode(bytes, fallbackEncoding: fallback);
+    }
+  }
+
   Future<void> _openDocuments() async {
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: [
-          'txt', 'text', 'srt', 'vtt', 'md', 'csv', 'log', 'json',
-          'xml', 'html', 'css', 'js', 'dart', 'go', 'py',
-        ],
+      final saf = Saf();
+      final files = await saf.pickFiles(
+        mimeTypes: const ['text/*', 'application/json', 'application/xml', '*/*'],
+        persistablePermission: true,
       );
-      if (!mounted || files.isEmpty) {
-        return;
-      }
+      if (!mounted || files.isEmpty) return;
+
       for (final file in files) {
-        final content = utf8.decode(await file.readAsBytes(), allowMalformed: true);
-        if (!mounted) {
-          return;
+        try {
+          if (!await _confirmLargeFile(file) || !mounted) continue;
+          final bytes = await saf.readFileBytes(file.uri);
+          if (!mounted) return;
+          final decoded = await _decodeFile(bytes);
+          if (!mounted || decoded == null) continue;
+
+          final found = _documents.indexWhere(
+            (doc) => doc.uri == file.uri ||
+                (doc.name == file.name && doc.content == decoded.text),
+          );
+          if (found >= 0) {
+            _activate(found);
+            continue;
+          }
+
+          final document = EditorDocument(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: file.name,
+            content: decoded.text,
+            uri: file.uri,
+            encoding: decoded.encoding.name,
+            lineEnding: decoded.lineEnding.name,
+            hasBom: decoded.hasBom,
+          );
+          _savedContents[document.id] = decoded.text;
+          _savedFormats[document.id] = _formatSignature(document);
+          final value = _historyFor(document).currentValue!;
+          setState(() {
+            _documents.add(document);
+            _activeIndex = _documents.length - 1;
+            _editor.value = value;
+            _suggestions = const [];
+          });
+        } catch (error) {
+          _message('Could not open \${file.name}: $error');
         }
-        final found = _documents.indexWhere((doc) => doc.name == file.name && doc.content == content);
-        if (found >= 0) {
-          _activate(found);
-          continue;
-        }
-        final document = EditorDocument(
-          id: DateTime.now().microsecondsSinceEpoch.toString(),
-          name: file.name,
-          content: content,
-        );
-        _savedContents[document.id] = content;
-        final value = _historyFor(document).currentValue!;
-        setState(() {
-          _documents.add(document);
-          _activeIndex = _documents.length - 1;
-          _editor.value = value;
-          _suggestions = const [];
-        });
       }
       unawaited(_persistSession());
       _focus.requestFocus();
     } catch (error) {
-      _message('Could not open file: $error');
+      _message('Could not open files: $error');
     }
+  }
+
+  Uint8List _encodedDocument(EditorDocument document) {
+    final encoding =
+        TextEncoding.fromName(document.encoding) ?? TextEncoding.utf8;
+    final lineEnding = LineEnding.fromName(document.lineEnding);
+    return TextFileCodec.encode(
+      document.content,
+      encoding: encoding,
+      lineEnding: lineEnding,
+      hasBom: document.hasBom,
+    );
   }
 
   Future<void> _saveDocument() async {
     final document = _active;
-    if (document == null) {
+    if (document == null) return;
+    if (document.uri == null && document.parentUri == null) {
+      await _saveAsDocument();
       return;
     }
-    final suggestedName = document.name.toLowerCase().endsWith('.txt')
-        ? document.name
-        : '${document.name}.txt';
+
     try {
-      final location = await FilePicker.saveFile(
-        dialogTitle: 'Save document',
-        fileName: suggestedName,
-        mimeType: 'text/plain',
-        bytes: Uint8List.fromList(utf8.encode(document.content)),
-      );
-      if (!mounted || location == null) {
-        return;
-      }
-      final index = _documents.indexWhere((item) => item.id == document.id);
-      if (index < 0) {
-        return;
-      }
-      final savedName = location.pathSegments.isEmpty
-          ? suggestedName
-          : Uri.decodeComponent(location.pathSegments.last);
-      setState(() {
-        _documents[index] = document.copyWith(
-          name: savedName,
-          uri: location.toString(),
-          isDirty: false,
+      final bytes = _encodedDocument(document);
+      final saf = Saf();
+      String? updatedUri = document.uri;
+
+      if (document.parentUri != null) {
+        final savedFile = await saf.writeFileBytes(
+          document.parentUri!,
+          document.name,
+          'text/plain',
+          bytes,
+          overwrite: true,
         );
-        _savedContents[document.id] = document.content;
+        updatedUri = savedFile.uri;
+      } else {
+        await saf.withFileDescriptor(
+          document.uri!,
+          'wt',
+          (descriptor) async {
+            await File(descriptor.path).writeAsBytes(bytes, flush: true);
+          },
+        );
+      }
+
+      if (!mounted) return;
+      final index = _documents.indexWhere((item) => item.id == document.id);
+      if (index < 0) return;
+      final current = _documents[index];
+      final saved = current.copyWith(uri: updatedUri, isDirty: false);
+      setState(() {
+        _documents[index] = saved;
+        _savedContents[saved.id] = saved.content;
+        _savedFormats[saved.id] = _formatSignature(saved);
       });
       unawaited(_persistSession());
-      _message('Saved $savedName');
+      _message('Saved \${saved.name}');
+    } on FormatException catch (error) {
+      _message(error.message.toString());
     } catch (error) {
-      _message('Could not save file: $error');
+      _message(
+        'Could not save to the original location. Access may have changed; use Save As to choose another location. $error',
+      );
     }
+  }
+
+  Future<String?> _requestFileName(String suggestedName) async {
+    final controller = TextEditingController(text: suggestedName);
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('File name'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'document.txt',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<bool> _confirmOverwrite(String name) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Replace existing file?'),
+            content: Text(
+              'A file named "$name" already exists in this location. Replace it?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Replace'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _writeCopy({required bool updateDocument}) async {
+    final initial = _active;
+    if (initial == null) return;
+    final suggestedName =
+        initial.name.contains('.') ? initial.name : '\${initial.name}.txt';
+    final name = await _requestFileName(suggestedName);
+    if (!mounted || name == null) return;
+    if (name.isEmpty || name.contains('/') || name.contains(r'\')) {
+      _message('Enter a valid file name without folder separators.');
+      return;
+    }
+
+    try {
+      final directory = await Saf().pickDirectory(
+        writePermission: true,
+        persistablePermission: true,
+      );
+      if (!mounted || directory == null) return;
+
+      final currentIndex =
+          _documents.indexWhere((item) => item.id == initial.id);
+      if (currentIndex < 0) return;
+      final current = _documents[currentIndex];
+      final existing = await Saf().child(directory.uri, [name]);
+      if (!mounted) return;
+      final overwrite = existing != null;
+      if (overwrite && !await _confirmOverwrite(name)) return;
+      if (!mounted) return;
+
+      final bytes = _encodedDocument(current);
+      final savedFile = await Saf().writeFileBytes(
+        directory.uri,
+        name,
+        'text/plain',
+        bytes,
+        overwrite: overwrite,
+      );
+
+      if (!mounted) return;
+      if (updateDocument) {
+        final index = _documents.indexWhere((item) => item.id == current.id);
+        if (index < 0) return;
+        final saved = _documents[index].copyWith(
+          name: savedFile.name,
+          uri: savedFile.uri,
+          parentUri: directory.uri,
+          isDirty: false,
+        );
+        setState(() {
+          _documents[index] = saved;
+          _savedContents[saved.id] = saved.content;
+          _savedFormats[saved.id] = _formatSignature(saved);
+        });
+        _message('Saved \${saved.name}');
+      } else {
+        _message('Exported \${savedFile.name}');
+      }
+      unawaited(_persistSession());
+    } on FormatException catch (error) {
+      _message(error.message.toString());
+    } catch (error) {
+      _message('Could not write the file: $error');
+    }
+  }
+
+  Future<void> _saveAsDocument() => _writeCopy(updateDocument: true);
+
+  Future<void> _exportDocument() => _writeCopy(updateDocument: false);
+
+  Future<void> _showFileFormatSettings() async {
+    final document = _active;
+    if (document == null) return;
+    final currentEncoding =
+        TextEncoding.fromName(document.encoding) ?? TextEncoding.utf8;
+    final encoding = await showDialog<TextEncoding>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Text encoding'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in TextEncoding.values)
+              ListTile(
+                title: Text(option.label),
+                trailing: option == currentEncoding
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(dialogContext, option),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || encoding == null) return;
+
+    final currentLineEnding = LineEnding.fromName(document.lineEnding);
+    final lineEnding = await showDialog<LineEnding>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Line endings'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in LineEnding.values)
+              ListTile(
+                title: Text(option.label),
+                trailing: option == currentLineEnding
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(dialogContext, option),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || lineEnding == null) return;
+
+    final index = _documents.indexWhere((item) => item.id == document.id);
+    if (index < 0) return;
+    final current = _documents[index];
+    final hasBom = encoding == currentEncoding
+        ? current.hasBom
+        : encoding == TextEncoding.utf16Le ||
+            encoding == TextEncoding.utf16Be;
+    final updated = current.copyWith(
+      encoding: encoding.name,
+      lineEnding: lineEnding.name,
+      hasBom: hasBom,
+    );
+    setState(() {
+      _documents[index] = updated.copyWith(
+        isDirty: _isDirtyAfterEdit(updated, updated.content),
+      );
+    });
+    unawaited(_persistSession());
+    _message('Format set to \${encoding.label} · \${lineEnding.label}');
   }
 
   void _insertSuggestion(String suggestion) {
@@ -427,6 +748,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final removed = _documents[index];
     _histories.remove(removed.id);
     _savedContents.remove(removed.id);
+    _savedFormats.remove(removed.id);
     setState(() {
       _documents.removeAt(index);
       if (_documents.isEmpty) {
@@ -700,7 +1022,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         actions: [
           IconButton(tooltip: 'New document', onPressed: _newDocument, icon: const Icon(Icons.add)),
           IconButton(tooltip: 'Open file', onPressed: _openDocuments, icon: const Icon(Icons.folder_open_outlined)),
-          IconButton(tooltip: 'Save / export', onPressed: _saveDocument, icon: const Icon(Icons.save_outlined)),
+          IconButton(
+            tooltip: document.uri == null && document.parentUri == null
+                ? 'Save as'
+                : 'Save',
+            onPressed: _saveDocument,
+            icon: const Icon(Icons.save_outlined),
+          ),
           PopupMenuButton<String>(
             key: const ValueKey('editor-actions-menu'),
             tooltip: 'Editor actions',
@@ -726,6 +1054,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   break;
                 case 'findReplace':
                   unawaited(_showFindReplace());
+                  break;
+                case 'saveAs':
+                  unawaited(_saveAsDocument());
+                  break;
+                case 'export':
+                  unawaited(_exportDocument());
+                  break;
+                case 'fileFormat':
+                  unawaited(_showFileFormatSettings());
                   break;
                 case 'settings':
                   _showSettings();
@@ -798,6 +1135,30 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   child: ListTile(
                     leading: Icon(Icons.find_replace),
                     title: Text('Find & Replace'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'saveAs',
+                  child: ListTile(
+                    leading: Icon(Icons.save_as_outlined),
+                    title: Text('Save as…'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'export',
+                  child: ListTile(
+                    leading: Icon(Icons.ios_share_outlined),
+                    title: Text('Export copy…'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'fileFormat',
+                  child: ListTile(
+                    leading: Icon(Icons.text_fields),
+                    title: Text('Text format…'),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
