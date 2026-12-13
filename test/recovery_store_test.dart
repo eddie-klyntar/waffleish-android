@@ -130,6 +130,32 @@ void main() {
         ['draft 5', 'draft 4', 'draft 3', 'draft 2']);
   });
 
+  test('respects the total storage budget while preserving the newest point',
+      () async {
+    final limitedStore = RecoveryStore(
+      directory: directory,
+      maxSnapshots: 20,
+      maxStorageBytes: 6000,
+      retention: const Duration(days: 30),
+    );
+    final start = DateTime.utc(2026, 12, 13, 10);
+    await limitedStore.checkpoint(
+      session(List.filled(5000, 'a').join()),
+      now: start,
+      force: true,
+    );
+    await limitedStore.checkpoint(
+      session(List.filled(5000, 'b').join()),
+      now: start.add(const Duration(minutes: 1)),
+      force: true,
+    );
+
+    final entries = await limitedStore.list();
+    expect(entries, hasLength(1));
+    expect(entries.single.snapshot.documents.single.content,
+        List.filled(5000, 'b').join());
+  });
+
   test('removes expired recovery points but preserves recent ones', () async {
     final now = DateTime.utc(2026, 12, 13);
     await store.checkpoint(
