@@ -85,11 +85,23 @@ class RecoveryStore {
       });
 
       final temporary = _pendingFile(id);
-      await _cleanupUnlocked(
-        capturedAt,
-        reserveBytes: utf8.encode(wrapper).length,
-      );
-      await temporary.writeAsString(wrapper, flush: true);
+      try {
+        // Preserve existing recovery points unless the new checkpoint cannot
+        // be written with the storage currently available.
+        await temporary.writeAsString(wrapper, flush: true);
+      } on FileSystemException {
+        // Remove any partial temp file before pruning older snapshots and
+        // retrying. If the retry fails, existing checkpoints remain intact
+        // except for the cleanup required to make room.
+        if (await temporary.exists()) {
+          await temporary.delete();
+        }
+        await _cleanupUnlocked(
+          capturedAt,
+          reserveBytes: utf8.encode(wrapper).length,
+        );
+        await temporary.writeAsString(wrapper, flush: true);
+      }
       await temporary.rename(_committedFile(id).path);
 
       await _cleanupUnlocked(capturedAt);
