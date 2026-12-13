@@ -57,6 +57,8 @@ void main() {
           encoding: 'utf16Le',
           lineEnding: 'crlf',
           hasBom: true,
+          selectionBaseOffset: 4,
+          selectionExtentOffset: 11,
         ),
       ],
     );
@@ -75,6 +77,8 @@ void main() {
     expect(entries.single.snapshot.documents[1].encoding, 'utf16Le');
     expect(entries.single.snapshot.documents[1].lineEnding, 'crlf');
     expect(entries.single.snapshot.documents[1].hasBom, isTrue);
+    expect(entries.single.snapshot.documents[1].selectionBaseOffset, 4);
+    expect(entries.single.snapshot.documents[1].selectionExtentOffset, 11);
   });
 
   test('deduplicates identical snapshots even when forced', () async {
