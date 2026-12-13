@@ -211,9 +211,6 @@ class AppearanceStore {
     await directory.create(recursive: true);
     final contents = jsonEncode(settings.toJson());
     await _temporarySettingsFile.writeAsString(contents, flush: true);
-    if (await _settingsFile.exists()) {
-      await _settingsFile.delete();
-    }
     await _temporarySettingsFile.rename(_settingsFile.path);
   }
 
