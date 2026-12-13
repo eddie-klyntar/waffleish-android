@@ -36,7 +36,7 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 - Checkpoint all open documents, including unsaved notes and the in-memory contents of opened files, to app-private storage while typing.
 - Restore document contents, names, order, saved/dirty state, source URI metadata and the active document on relaunch.
-- Use short debounced checkpoints while editing; lifecycle callbacks provide an extra flush, not the only persistence mechanism.
+- Use short debounced checkpoints after typing pauses and a one-second maximum checkpoint interval during continuous typing; lifecycle callbacks provide an extra flush, not the only persistence mechanism.
 - Serialize writes so older snapshots cannot overwrite newer edits.
 - Commit snapshots through a flushed temporary file and atomic rename; attempt the pending snapshot if the committed snapshot is damaged.
 - Keep drafts local and independent from the external file provider, so recovery does not depend on the original document URI remaining available.

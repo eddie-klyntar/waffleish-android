@@ -24,6 +24,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   final _focus = FocusNode();
   final _documents = <EditorDocument>[];
   Timer? _autosave;
+  Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
   int _activeIndex = 0;
   double _fontSize = 16;
@@ -45,6 +46,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _autosave?.cancel();
+    _autosaveMaxWait?.cancel();
     unawaited(_persistSession());
     _editor.dispose();
     _focus.dispose();
@@ -57,6 +59,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _autosave?.cancel();
+      _autosaveMaxWait?.cancel();
       unawaited(_persistSession());
     }
   }
@@ -119,11 +122,24 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   void _schedulePersistence() {
     _autosave?.cancel();
-    // Persist frequently while typing. Lifecycle callbacks provide an extra
-    // flush, not the only opportunity to save an unsaved draft.
-    _autosave = Timer(const Duration(milliseconds: 250), () {
-      unawaited(_persistSession());
-    });
+    // Save quickly after a pause, but also checkpoint at least once per
+    // second during continuous typing when the debounce keeps resetting.
+    _autosave = Timer(
+      const Duration(milliseconds: 250),
+      _flushScheduledPersistence,
+    );
+    _autosaveMaxWait ??= Timer(
+      const Duration(seconds: 1),
+      _flushScheduledPersistence,
+    );
+  }
+
+  void _flushScheduledPersistence() {
+    _autosave?.cancel();
+    _autosave = null;
+    _autosaveMaxWait?.cancel();
+    _autosaveMaxWait = null;
+    unawaited(_persistSession());
   }
 
   void _onTextChanged(String value) {
