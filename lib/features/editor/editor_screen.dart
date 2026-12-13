@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:saf/saf.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:saf/saf.dart';
 
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
@@ -329,7 +329,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           builder: (dialogContext) => AlertDialog(
             title: const Text('Large text file'),
             content: Text(
-              '\${file.name} is \${(file.length / (1024 * 1024)).toStringAsFixed(1)} MB. '
+              '${file.name} is ${(file.length / (1024 * 1024)).toStringAsFixed(1)} MB. '
               'Large documents can use substantial memory while editing. Continue?',
             ),
             actions: [
@@ -430,7 +430,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             _suggestions = const [];
           });
         } catch (error) {
-          _message('Could not open \${file.name}: $error');
+          _message('Could not open ${file.name}: $error');
         }
       }
       unawaited(_persistSession());
@@ -488,14 +488,23 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       final index = _documents.indexWhere((item) => item.id == document.id);
       if (index < 0) return;
       final current = _documents[index];
-      final saved = current.copyWith(uri: updatedUri, isDirty: false);
+      final hasNewerEdits = current.content != document.content ||
+          _formatSignature(current) != _formatSignature(document);
+      final saved = current.copyWith(
+        uri: updatedUri,
+        isDirty: hasNewerEdits,
+      );
       setState(() {
         _documents[index] = saved;
-        _savedContents[saved.id] = saved.content;
-        _savedFormats[saved.id] = _formatSignature(saved);
+        _savedContents[saved.id] = document.content;
+        _savedFormats[saved.id] = _formatSignature(document);
       });
       unawaited(_persistSession());
-      _message('Saved \${saved.name}');
+      _message(
+        hasNewerEdits
+            ? 'Saved. Newer edits are still unsaved.'
+            : 'Saved ${saved.name}',
+      );
     } on FormatException catch (error) {
       _message(error.message.toString());
     } catch (error) {
@@ -566,7 +575,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final initial = _active;
     if (initial == null) return;
     final suggestedName =
-        initial.name.contains('.') ? initial.name : '\${initial.name}.txt';
+        initial.name.contains('.') ? initial.name : '${initial.name}.txt';
     final name = await _requestFileName(suggestedName);
     if (!mounted || name == null) return;
     if (name.isEmpty || name.contains('/') || name.contains(r'\')) {
@@ -604,20 +613,27 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if (updateDocument) {
         final index = _documents.indexWhere((item) => item.id == current.id);
         if (index < 0) return;
-        final saved = _documents[index].copyWith(
+        final latest = _documents[index];
+        final hasNewerEdits = latest.content != current.content ||
+            _formatSignature(latest) != _formatSignature(current);
+        final saved = latest.copyWith(
           name: savedFile.name,
           uri: savedFile.uri,
           parentUri: directory.uri,
-          isDirty: false,
+          isDirty: hasNewerEdits,
         );
         setState(() {
           _documents[index] = saved;
-          _savedContents[saved.id] = saved.content;
-          _savedFormats[saved.id] = _formatSignature(saved);
+          _savedContents[saved.id] = current.content;
+          _savedFormats[saved.id] = _formatSignature(current);
         });
-        _message('Saved \${saved.name}');
+        _message(
+          hasNewerEdits
+              ? 'Saved. Newer edits are still unsaved.'
+              : 'Saved ${saved.name}',
+        );
       } else {
-        _message('Exported \${savedFile.name}');
+        _message('Exported ${savedFile.name}');
       }
       unawaited(_persistSession());
     } on FormatException catch (error) {
@@ -709,7 +725,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       );
     });
     unawaited(_persistSession());
-    _message('Format set to \${encoding.label} · \${lineEnding.label}');
+    _message('Format set to ${encoding.label} · ${lineEnding.label}');
   }
 
   void _insertSuggestion(String suggestion) {
