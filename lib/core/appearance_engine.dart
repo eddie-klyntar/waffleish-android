@@ -7,12 +7,12 @@ class ResolvedAppearance {
     required this.geometry, required this.isDark, required this.overrides});
   final ThemeDefinition theme;
   final StyleDefinition style;
-  final Map<String, String> palette, geometry, overrides;
+  final Map<String, String> palette, geometry, overrides, tokens;
   final bool isDark;
 
-  String token(String key, [String fallback = '']) => overrides[key] ?? geometry[key] ?? palette[key] ?? fallback;
+  String token(String key, [String fallback = '']) => tokens[key] ?? fallback;
   bool get isGlass => style.layout.hasFlag('glass-chrome');
-  bool get isBrutalist => style.layout.hasFlag('neo-brutalist') || style.layout.hasFlag('brutalist-mono') || style.layout.hasFlag('hardline');
+  bool get isBrutalist => style.layout.hasFlag('neo-brutalist') || style.layout.hasFlag('brutalist-mono') || style.layout.hasFlag('hardline') || style.layout.hasFlag('pixel-arcade');
   bool get isNeon => style.layout.hasFlag('neon-glow') || style.layout.hasFlag('vaporwave-grid') || style.layout.hasFlag('edge-glow');
   bool get isMonospaced => style.layout.hasFlag('monospaced-ui') || style.layout.hasFlag('crt-phosphor') ||
     style.layout.hasFlag('cyberdeck-grid') || style.layout.hasFlag('pixel-arcade');
@@ -107,10 +107,24 @@ class AppearanceEngine {
       palette.addAll(style.paletteTokens);
     }
     palette.addAll(selection.overrides);
-    return ResolvedAppearance(theme: theme, style: style, palette: Map.unmodifiable(palette),
+
+    // Preserve the desktop cascade exactly:
+    // theme palette -> style geometry -> expressive palette -> user overrides.
+    final tokens = <String, String>{...theme.tokens, ...style.tokens};
+    if (style.isExpressive) {
+      tokens.addAll(style.paletteTokens);
+    }
+    tokens.addAll(selection.overrides);
+
+    return ResolvedAppearance(
+      theme: theme,
+      style: style,
+      palette: Map.unmodifiable(palette),
       geometry: Map.unmodifiable(style.tokens),
+      tokens: Map.unmodifiable(tokens),
       isDark: style.isExpressive ? (style.paletteIsDark ?? theme.isDark) : theme.isDark,
-      overrides: Map.unmodifiable(selection.overrides));
+      overrides: Map.unmodifiable(selection.overrides),
+    );
   }
 }
 
@@ -178,9 +192,15 @@ class AppearanceSurface extends StatelessWidget {
     final accent = a.color('--color-accent');
     final line = a.color('--border-color');
     final background = a.color(backgroundKey);
+    final glass = a.isGlass;
+    final surfaceColor = glass ? background.withValues(alpha: .76) : background;
     final hard = a.isBrutalist;
     final clay = flags.hasFlag('claymorphism');
     final skeuo = flags.hasFlag('skeuomorphic') || flags.hasFlag('classic-bevel');
+    final chrome = flags.hasFlag('y2k-chrome') ||
+        flags.hasFlag('metallic-panels') ||
+        flags.hasFlag('iridescent-chrome');
+    final aurora = flags.hasFlag('aurora-wash') || flags.hasFlag('plasma-desktop');
     final cutPaper = flags.hasFlag('cut-paper');
     final corner = hard ? 0.0 : (radius > 0 ? radius : a.metric('--radius-md', 8, min: 0, max: 28));
     final shadows = <BoxShadow>[];
@@ -202,9 +222,34 @@ class AppearanceSurface extends StatelessWidget {
       ));
     }
     final decoration = BoxDecoration(
-      color: background,
-      gradient: skeuo ? LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [background, background.withValues(alpha: .88)]) : null,
+      color: surfaceColor,
+      gradient: skeuo
+          ? LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [surfaceColor, background.withValues(alpha: .88)],
+            )
+          : chrome
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    surfaceColor,
+                    accent.withValues(alpha: .16),
+                    background.withValues(alpha: .92),
+                  ],
+                )
+              : aurora
+                  ? RadialGradient(
+                      center: const Alignment(-.75, -.85),
+                      radius: 1.6,
+                      colors: [
+                        accent.withValues(alpha: .26),
+                        a.color('--color-info').withValues(alpha: .10),
+                        surfaceColor,
+                      ],
+                    )
+                  : null,
       borderRadius: BorderRadius.circular(corner),
       border: !border ? null : (flags.hasFlag('accent-rail') || flags.hasFlag('industrial-console'))
         ? Border(left: BorderSide(color: accent, width: 3), top: BorderSide(color: line, width: a.borderWidth),
@@ -212,7 +257,7 @@ class AppearanceSurface extends StatelessWidget {
         : Border.all(color: line, width: hard ? (a.borderWidth < 2 ? 2 : a.borderWidth) : a.borderWidth),
       boxShadow: shadows);
     Widget result = Container(padding: padding, decoration: decoration, child: child);
-    if (a.isGlass) {
+    if (glass) {
       result = ClipRRect(borderRadius: BorderRadius.circular(corner),
         child: BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: result));
     }
