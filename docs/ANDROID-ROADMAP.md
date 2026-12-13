@@ -53,16 +53,18 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ### 0.3.0 — File handling and format fidelity
 
+**Status:** implemented in source with automated codec and persistence coverage; real-device validation across local and cloud document providers remains required.
+
 **Focus:** make Save mean what users expect and preserve imported text.
 
-- Separate Save, Save As and Export behaviours; retain the source document reference where Android's Storage Access Framework permits it.
-- Safely overwrite an existing user-selected file and handle revoked permissions or moved files.
-- Show useful file names and saved/unsaved state without confusing an exported copy with the open source.
-- Add explicit encoding support: UTF-8, UTF-8 BOM, UTF-16 little-endian/big-endian, Windows-1252 and ISO-8859-1.
-- Detect and preserve CRLF, LF and CR line endings; never silently rewrite a file's line endings.
-- Add large-file and malformed-input handling with clear error messages.
+- Use Android's Storage Access Framework with persistable document/tree URI grants; retain source URI and format metadata in the app-private session.
+- Separate Save (write back to the tracked source), Save As (change the tracked destination) and Export copy (write a separate file without changing the active document's saved state).
+- Confirm before replacing an existing destination; report a revoked or unavailable source grant and offer Save As rather than silently redirecting the save.
+- Support UTF-8, UTF-8 BOM, UTF-16 little-endian/big-endian, Windows-1252 and ISO-8859-1. Reject unrepresentable characters when saving legacy encodings instead of substituting them.
+- Detect CRLF, LF and CR newline styles, normalize to LF for in-app editing, then restore the detected style on save.
+- Warn before opening files at or above 10 MiB; show explicit errors for malformed UTF-8/UTF-16 data and offer legacy-encoding selection for invalid UTF-8.
 
-**Completion gate:** round-trip fixtures prove the supported encodings and line endings survive open/edit/save; real-device tests cover local storage and cloud document providers through Android's system picker.
+**Completion gate:** automated round-trip fixtures cover supported encodings and newline styles; CI formatting, analysis, tests and Android package builds pass. Real-device tests still need to cover local storage and cloud document providers through Android's system picker.
 
 ### 0.4.0 — Session, recovery and workspace
 
@@ -130,4 +132,4 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ## Current baseline
 
-The 0.2.0 Android implementation includes the editor shell, multiple documents, system file picking/export, durable app-private session recovery, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.
+The 0.3.0 Android implementation includes the editor shell, multiple documents, SAF-backed source tracking, Save / Save As / Export copy, explicit overwrite confirmation, UTF-8/UTF-16/Windows-1252/ISO-8859-1 codecs, CRLF/LF/CR newline-style handling, durable app-private session recovery, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.
