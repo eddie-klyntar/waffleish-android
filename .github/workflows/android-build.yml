@@ -31,6 +31,12 @@ jobs:
       - name: Generate Android host project
         run: flutter create --platforms=android --org com.eddieklyntar --project-name waffleish .
 
+      # Cache downloaded Gradle dependencies to reduce repeated Maven requests.
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
       - name: Resolve dependencies
         run: flutter pub get
 
@@ -50,7 +56,18 @@ jobs:
         run: flutter test --reporter expanded
 
       - name: Build universal APK
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 15))
+              echo "Gradle dependency resolution failed; retrying in ${delay}s (attempt ${attempt}/3)."
+              sleep "$delay"
+            fi
+          done
+          exit 1
 
       - name: Upload universal APK
         uses: actions/upload-artifact@v4

@@ -59,7 +59,7 @@ The Android host directory is generated from the Flutter SDK in CI, so the repos
 
 .github/workflows/android-build.yml runs on pushes and pull requests to main, and can also be started manually through **Actions → Android CI → Run workflow**.
 
-It generates the Android host project on the GitHub runner, resolves packages, generates the branded launcher icons, checks formatting, analyzes Dart code, runs tests, and builds:
+It generates the Android host project on the GitHub runner, caches Gradle dependencies, resolves packages, generates the branded launcher icons, checks formatting, analyzes Dart code, runs tests, and builds. The first APK build retries transient dependency-download failures:
 
 - Universal release APK.
 - ABI-split release APKs (including arm64-v8a where supported by Flutter).
