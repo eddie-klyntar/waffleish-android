@@ -170,7 +170,7 @@ class SmartCompletion {
     }
 
     final declarations = RegExp(
-      r'\b(?:const|let|var|function|class|interface|type|enum|struct|trait|def|fn|func|val|object|namespace|module)\s+([A-Za-z_$][A-Za-z0-9_$]*)',
+      r'\b(?:const|final|let|var|function|class|interface|type|enum|struct|trait|def|fn|func|val|object|namespace|module)\s+([A-Za-z_$][A-Za-z0-9_$]*)',
     );
     for (final match in declarations.allMatches(text)) {
       final name = match.group(1)!;
