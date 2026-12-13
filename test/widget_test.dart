@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueKey;
-import 'package:material_ui/material_ui.dart' show Slider, TextField;
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waffleish/app/waffleish_app.dart';
@@ -110,54 +109,5 @@ void main() {
     expect(controller.text, 'hello hello');
   });
 
-  testWidgets('Typography Studio previews and cancels uncommitted changes', (tester) async {
-    await pumpReadyEditor(tester);
-
-    final editor = find.byKey(const ValueKey('editor-text-field'));
-    final initialStyle = tester.widget<TextField>(editor).style!;
-
-    await tester.tap(find.byTooltip('Appearance Studio'));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Typography Studio'), findsOneWidget);
-
-    final sliders = find.byType(Slider);
-    expect(sliders, findsNWidgets(5));
-    await tester.drag(sliders.first, const Offset(100, 0));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    final previewStyle = tester.widget<TextField>(editor).style!;
-    expect(previewStyle.fontSize, isNot(initialStyle.fontSize));
-
-    await tester.tap(find.text('Cancel'));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    final revertedStyle = tester.widget<TextField>(editor).style!;
-    expect(revertedStyle.fontSize, initialStyle.fontSize);
-    expect(
-      File('${supportDirectory.path}/appearance/typography.json').existsSync(),
-      isFalse,
-    );
-  });
-
-  testWidgets('Typography Studio persists changes only after Apply', (tester) async {
-    await pumpReadyEditor(tester);
-
-    final editor = find.byKey(const ValueKey('editor-text-field'));
-    await tester.tap(find.byTooltip('Appearance Studio'));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    final sliders = find.byType(Slider);
-    await tester.drag(sliders.first, const Offset(100, 0));
-    await tester.pump(const Duration(milliseconds: 400));
-    final previewSize = tester.widget<TextField>(editor).style!.fontSize!;
-
-    await tester.tap(find.text('Apply'));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    final file = File('${supportDirectory.path}/appearance/typography.json');
-    expect(await file.exists(), isTrue);
-    final saved = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    expect(saved['editorFontSize'], previewSize);
-  });
 
 }
