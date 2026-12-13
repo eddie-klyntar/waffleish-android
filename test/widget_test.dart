@@ -33,13 +33,12 @@ void main() {
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
     await tester.pumpWidget(const WaffleishApp());
 
-    // Do not use pumpAndSettle: editable text fields can keep scheduling
-    // frames for cursor blinking after the editor is already ready.
-    for (var attempt = 0;
-        attempt < 20 && find.text('waffleish').evaluate().isEmpty;
-        attempt++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    // Session restoration uses dart:io. Let real filesystem operations finish
+    // outside the widget test's fake-async clock, then render the ready state.
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
 
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
