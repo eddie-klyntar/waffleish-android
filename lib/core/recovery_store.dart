@@ -202,7 +202,7 @@ class RecoveryStore {
 
         final entry = RecoveryEntry(
           id: id,
-          createdAt: DateTime.fromMicrosecondsSinceEpoch(timestamp),
+          createdAt: DateTime.fromMicrosecondsSinceEpoch(timestamp, isUtc: true),
           snapshot: SessionSnapshot.fromJson(
             Map<String, dynamic>.from(rawSession),
           ),
