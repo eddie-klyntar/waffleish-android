@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueKey;
@@ -108,4 +109,55 @@ void main() {
     await sendControlShortcut(tester, LogicalKeyboardKey.keyZ);
     expect(controller.text, 'hello hello');
   });
+
+  testWidgets('Typography Studio previews and cancels uncommitted changes', (tester) async {
+    await pumpReadyEditor(tester);
+
+    final editor = find.byKey(const ValueKey('editor-text-field'));
+    final initialStyle = tester.widget<TextField>(editor).style!;
+
+    await tester.tap(find.byTooltip('Appearance Studio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Typography Studio'), findsOneWidget);
+
+    final sliders = find.byType(Slider);
+    expect(sliders, findsNWidgets(5));
+    await tester.drag(sliders.first, const Offset(100, 0));
+    await tester.pumpAndSettle();
+
+    final previewStyle = tester.widget<TextField>(editor).style!;
+    expect(previewStyle.fontSize, isNot(initialStyle.fontSize));
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    final revertedStyle = tester.widget<TextField>(editor).style!;
+    expect(revertedStyle.fontSize, initialStyle.fontSize);
+    expect(
+      File('${supportDirectory.path}/appearance/typography.json').existsSync(),
+      isFalse,
+    );
+  });
+
+  testWidgets('Typography Studio persists changes only after Apply', (tester) async {
+    await pumpReadyEditor(tester);
+
+    final editor = find.byKey(const ValueKey('editor-text-field'));
+    await tester.tap(find.byTooltip('Appearance Studio'));
+    await tester.pumpAndSettle();
+
+    final sliders = find.byType(Slider);
+    await tester.drag(sliders.first, const Offset(100, 0));
+    await tester.pumpAndSettle();
+    final previewSize = tester.widget<TextField>(editor).style!.fontSize!;
+
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    final file = File('${supportDirectory.path}/appearance/typography.json');
+    expect(await file.exists(), isTrue);
+    final saved = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    expect(saved['editorFontSize'], previewSize);
+  });
+
 }
