@@ -401,10 +401,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           final decoded = await _decodeFile(bytes);
           if (!mounted || decoded == null) continue;
 
-          final found = _documents.indexWhere(
-            (doc) => doc.uri == file.uri ||
-                (doc.name == file.name && doc.content == decoded.text),
-          );
+          final found =
+              _documents.indexWhere((doc) => doc.uri == file.uri);
           if (found >= 0) {
             _activate(found);
             continue;
