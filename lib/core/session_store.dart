@@ -36,7 +36,7 @@ class SessionSnapshot {
     final requestedIndex = rawIndex is int ? rawIndex : 0;
     final activeIndex = documents.isEmpty
         ? 0
-        : requestedIndex.clamp(0, documents.length - 1) as int;
+        : requestedIndex.clamp(0, documents.length - 1);
 
     return SessionSnapshot(
       documents: documents,
