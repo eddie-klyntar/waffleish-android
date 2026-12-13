@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 
 /// Inserts a matching closer after a single bracket, brace or quote character.
 class PairingTextInputFormatter extends TextInputFormatter {
-  PairingTextInputFormatter({required this.enabled});
+  const PairingTextInputFormatter({required this.enabled});
 
   final bool enabled;
 
