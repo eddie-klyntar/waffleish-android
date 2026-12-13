@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waffleish/app/waffleish_app.dart';
@@ -45,7 +46,7 @@ void main() {
   }
 
   Future<void> openOverflow(WidgetTester tester) async {
-    await tester.tap(find.byType(PopupMenuButton).first);
+    await tester.tap(find.byIcon(Icons.more_vert).first);
     await tester.pump(const Duration(milliseconds: 300));
   }
 

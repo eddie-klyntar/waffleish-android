@@ -653,6 +653,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       baseOffset: 0,
       extentOffset: _editor.text.length,
     );
+    _focus.requestFocus();
   }
 
   Future<void> _copySelection() async {
@@ -687,6 +688,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       text: text,
       selection: TextSelection.collapsed(offset: selection.start),
     ));
+    _focus.requestFocus();
   }
 
   Future<void> _paste() async {
@@ -710,6 +712,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         offset: selection.start + pastedText.length,
       ),
     ));
+    _focus.requestFocus();
   }
 
   Future<void> _showSettings() async {
