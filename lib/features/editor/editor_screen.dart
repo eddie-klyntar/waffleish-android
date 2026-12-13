@@ -1347,6 +1347,351 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _focus.requestFocus();
   }
 
+  Future<void> _showAppearanceStudio() async {
+    final store = _appearanceStore;
+    if (store == null) {
+      _message('Typography settings are not available yet.');
+      return;
+    }
+
+    final original = _typographySettings;
+    var draft = original;
+    final importedDuringPreview = <CustomFontRecord>[];
+
+    void preview(TypographySettings next, StateSetter refreshDialog) {
+      draft = next;
+      if (mounted) setState(() => _typographySettings = draft);
+      refreshDialog(() {});
+    }
+
+    Future<void> importFont(StateSetter refreshDialog) async {
+      try {
+        final files = await Saf().pickFiles(
+          mimeTypes: const ['font/ttf', 'font/otf', 'application/x-font-ttf', '*/*'],
+          persistablePermission: false,
+        );
+        if (!mounted || files.isEmpty) return;
+        final file = files.first;
+        final extension = file.name.toLowerCase();
+        if (!extension.endsWith('.ttf') && !extension.endsWith('.otf')) {
+          throw const FormatException('Choose a .ttf or .otf font file.');
+        }
+        if (file.length > AppearanceStore.maxFontBytes) {
+          throw StateError('Choose a font file smaller than 20 MiB.');
+        }
+
+        final bytes = await Saf().readFileBytes(file.uri);
+        if (!mounted) return;
+        final imported = await store.importFont(
+          sourceName: file.name,
+          bytes: bytes,
+          existingFonts: draft.customFonts,
+        );
+        await store.registerFont(imported);
+        importedDuringPreview.add(imported);
+        preview(
+          draft.copyWith(
+            customFonts: [...draft.customFonts, imported],
+            editorFontFamily: imported.family,
+          ),
+          refreshDialog,
+        );
+        _message('Imported ${imported.name}. Choose it for the interface or editor.');
+      } catch (error) {
+        _message('Could not import that font: $error');
+      }
+    }
+
+    final applied = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, refreshDialog) {
+          final fonts = draft.customFonts;
+          final interfaceValid = draft.interfaceFontFamily.isEmpty ||
+              fonts.any((font) => font.family == draft.interfaceFontFamily);
+          final editorValid = draft.editorFontFamily == 'monospace' ||
+              fonts.any((font) => font.family == draft.editorFontFamily);
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Expanded(child: Text('Typography Studio')),
+                IconButton(
+                  tooltip: 'Import TTF / OTF font',
+                  onPressed: () => importFont(refreshDialog),
+                  icon: const Icon(Icons.file_upload_outlined),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              height: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'INTERFACE FONT',
+                      style: Theme.of(dialogContext).textTheme.labelSmall?.copyWith(
+                            letterSpacing: 1.2,
+                            color: Colors.white54,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      value: interfaceValid ? draft.interfaceFontFamily : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('System default'),
+                        ),
+                        for (final font in fonts)
+                          DropdownMenuItem(
+                            value: font.family,
+                            child: Text(font.name),
+                          ),
+                      ],
+                      onChanged: (value) => preview(
+                        draft.copyWith(interfaceFontFamily: value ?? ''),
+                        refreshDialog,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'EDITOR FONT',
+                      style: Theme.of(dialogContext).textTheme.labelSmall?.copyWith(
+                            letterSpacing: 1.2,
+                            color: Colors.white54,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      value: editorValid ? draft.editorFontFamily : 'monospace',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'monospace',
+                          child: Text('Monospace'),
+                        ),
+                        for (final font in fonts)
+                          DropdownMenuItem(
+                            value: font.family,
+                            child: Text(font.name),
+                          ),
+                      ],
+                      onChanged: (value) => preview(
+                        draft.copyWith(editorFontFamily: value ?? 'monospace'),
+                        refreshDialog,
+                      ),
+                    ),
+                    if (fonts.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'IMPORTED FONTS',
+                        style: Theme.of(dialogContext).textTheme.labelSmall?.copyWith(
+                              letterSpacing: 1.2,
+                              color: Colors.white54,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      for (final font in fonts)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.font_download_outlined),
+                          title: Text(font.name),
+                          subtitle: const Text('Stored privately on this device'),
+                          trailing: IconButton(
+                            tooltip: 'Remove from this profile',
+                            onPressed: () {
+                              final remaining = fonts
+                                  .where((item) => item.id != font.id)
+                                  .toList(growable: false);
+                              preview(
+                                draft.copyWith(
+                                  customFonts: remaining,
+                                  interfaceFontFamily:
+                                      draft.interfaceFontFamily == font.family
+                                          ? ''
+                                          : draft.interfaceFontFamily,
+                                  editorFontFamily:
+                                      draft.editorFontFamily == font.family
+                                          ? 'monospace'
+                                          : draft.editorFontFamily,
+                                ),
+                                refreshDialog,
+                              );
+                            },
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ),
+                    ],
+                    const Divider(height: 24),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Editor size')),
+                        Text('${draft.editorFontSize.round()} sp'),
+                      ],
+                    ),
+                    Slider(
+                      value: draft.editorFontSize,
+                      min: 12,
+                      max: 32,
+                      divisions: 20,
+                      onChanged: (value) => preview(
+                        draft.copyWith(editorFontSize: value),
+                        refreshDialog,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Line spacing')),
+                        Text('${draft.lineHeight.toStringAsFixed(2)}×'),
+                      ],
+                    ),
+                    Slider(
+                      value: draft.lineHeight,
+                      min: 1.1,
+                      max: 2.2,
+                      divisions: 22,
+                      onChanged: (value) => preview(
+                        draft.copyWith(lineHeight: value),
+                        refreshDialog,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Letter spacing')),
+                        Text('${draft.letterSpacing.toStringAsFixed(2)}'),
+                      ],
+                    ),
+                    Slider(
+                      value: draft.letterSpacing,
+                      min: -0.5,
+                      max: 1.5,
+                      divisions: 20,
+                      onChanged: (value) => preview(
+                        draft.copyWith(letterSpacing: value),
+                        refreshDialog,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Editor side margins')),
+                        Text('${draft.horizontalMargin.round()} px'),
+                      ],
+                    ),
+                    Slider(
+                      value: draft.horizontalMargin,
+                      min: 8,
+                      max: 40,
+                      divisions: 16,
+                      onChanged: (value) => preview(
+                        draft.copyWith(horizontalMargin: value),
+                        refreshDialog,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Editor top margin')),
+                        Text('${draft.verticalMargin.round()} px'),
+                      ],
+                    ),
+                    Slider(
+                      value: draft.verticalMargin,
+                      min: 0,
+                      max: 32,
+                      divisions: 16,
+                      onChanged: (value) => preview(
+                        draft.copyWith(verticalMargin: value),
+                        refreshDialog,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111117),
+                        border: Border.all(color: const Color(0xFF393744)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'The quick brown fox jumps over the lazy dog.\n'
+                        'Waffleish · 0123456789 · Aa Bb Cc',
+                        style: TextStyle(
+                          fontFamily: draft.editorFontFamily,
+                          fontSize: draft.editorFontSize,
+                          height: draft.lineHeight,
+                          letterSpacing: draft.letterSpacing,
+                          color: const Color(0xFFE8E5EF),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Changes preview live in the editor. Cancel restores the previous settings; Apply saves them for the next launch.',
+                      style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                            color: Colors.white54,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Apply'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (!mounted) return;
+    if (applied == true) {
+      try {
+        await store.save(draft);
+        final retainedIds = draft.customFonts.map((font) => font.id).toSet();
+        for (final font in original.customFonts) {
+          if (!retainedIds.contains(font.id)) await store.deleteFont(font);
+        }
+        for (final font in importedDuringPreview) {
+          if (!retainedIds.contains(font.id)) await store.deleteFont(font);
+        }
+        setState(() => _typographySettings = draft);
+        _message('Typography settings applied.');
+      } catch (error) {
+        setState(() => _typographySettings = original);
+        for (final font in importedDuringPreview) {
+          await store.deleteFont(font);
+        }
+        _message('Could not save typography settings: $error');
+      }
+    } else {
+      setState(() => _typographySettings = original);
+      for (final font in importedDuringPreview) {
+        await store.deleteFont(font);
+      }
+    }
+  }
+
   Future<void> _showSettings() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1397,20 +1742,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     refresh(() {});
                   },
                 ),
-                Row(children: [
-                  const Text('Editor text size'),
-                  const Spacer(),
-                  Text('${_fontSize.round()} sp'),
-                ]),
-                Slider(
-                  value: _fontSize,
-                  min: 12,
-                  max: 28,
-                  divisions: 16,
-                  onChanged: (value) {
-                    setState(() => _fontSize = value);
-                    refresh(() {});
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Future<void>.delayed(Duration.zero, _showAppearanceStudio);
                   },
+                  icon: const Icon(Icons.text_fields),
+                  label: const Text('Typography & fonts…'),
                 ),
               ],
             ),
@@ -1419,6 +1758,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       ),
     );
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -1430,7 +1770,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final words = text.trim().isEmpty ? 0 : RegExp(r'\s+').allMatches(text.trim()).length + 1;
     final document = _active!;
 
-    return Scaffold(
+    final baseTheme = Theme.of(context);
+    final interfaceFamily = _typographySettings.interfaceFontFamily;
+    final appTheme = interfaceFamily.isEmpty
+        ? baseTheme
+        : baseTheme.copyWith(
+            fontFamily: interfaceFamily,
+            textTheme: baseTheme.textTheme.apply(fontFamily: interfaceFamily),
+          );
+
+    return Theme(
+      data: appTheme,
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1447,6 +1798,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 : 'Save',
             onPressed: _saveDocument,
             icon: const Icon(Icons.save_outlined),
+          ),
+          IconButton(
+            tooltip: 'Appearance Studio',
+            onPressed: _showAppearanceStudio,
+            icon: const Icon(Icons.palette_outlined),
           ),
           PopupMenuButton<String>(
             key: const ValueKey('editor-actions-menu'),
@@ -1497,6 +1853,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   break;
                 case 'settings':
                   _showSettings();
+                  break;
+                case 'appearance':
+                  _showAppearanceStudio();
                   break;
                 case 'close':
                   _closeDocument(_activeIndex);
@@ -1626,6 +1985,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   ),
                 ),
                 const PopupMenuItem(
+                  value: 'appearance',
+                  child: ListTile(
+                    leading: Icon(Icons.palette_outlined),
+                    title: Text('Appearance Studio'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
                   value: 'settings',
                   child: ListTile(
                     leading: Icon(Icons.tune),
@@ -1652,7 +2019,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         if (_suggestions.isNotEmpty) _suggestionStrip(),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            padding: EdgeInsets.fromLTRB(
+              _typographySettings.horizontalMargin,
+              8,
+              _typographySettings.horizontalMargin,
+              0,
+            ),
             child: CallbackShortcuts(
               bindings: {
                 const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _undo,
@@ -1696,9 +2068,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 smartQuotesType: SmartQuotesType.disabled,
                 onChanged: _onTextChanged,
                 style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: _fontSize,
-                  height: 1.55,
+                  fontFamily: _typographySettings.editorFontFamily,
+                  fontSize: _typographySettings.editorFontSize,
+                  height: _typographySettings.lineHeight,
+                  letterSpacing: _typographySettings.letterSpacing,
                   color: const Color(0xFFE8E5EF),
                 ),
                 decoration: InputDecoration(
@@ -1707,7 +2080,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
+                  contentPadding: EdgeInsets.only(
+                    top: _typographySettings.verticalMargin,
+                    bottom: 24,
+                  ),
                 ),
               ),
             ),
@@ -1715,6 +2091,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         ),
         _statusBar(lines, words, text.length, document),
       ]),
+      ),
     );
   }
 
