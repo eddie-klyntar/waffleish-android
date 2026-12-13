@@ -10,6 +10,7 @@ import 'package:saf/saf.dart';
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
 import '../../core/pairing_text_input_formatter.dart';
+import '../../core/recovery_store.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
 import '../../core/text_search.dart';
@@ -32,6 +33,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Timer? _autosave;
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
+  RecoveryStore? _recoveryStore;
   int _activeIndex = 0;
   double _fontSize = 16;
   bool _smartSuggestions = true;
@@ -66,7 +68,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _cancelScheduledPersistence();
-      unawaited(_persistSession());
+      unawaited(_persistSession(createRecoverySnapshot: true));
     }
   }
 
@@ -126,6 +128,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       final directory = await getApplicationSupportDirectory();
       final store = SessionStore(directory: directory);
       _sessionStore = store;
+      _recoveryStore = RecoveryStore(
+        directory: Directory('${directory.path}/recovery-history'),
+      );
       final saved = await store.restore();
       if (saved != null) {
         _documents.addAll(saved.documents);
@@ -151,26 +156,111 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _persistSession() async {
-    if (_loading || _documents.isEmpty) {
-      return;
-    }
+  SessionSnapshot _currentSessionSnapshot() => SessionSnapshot(
+        documents: _documents,
+        activeIndex: _activeIndex,
+      );
 
+  Future<void> _persistSession({
+    bool createRecoverySnapshot = false,
+  }) async {
+    if (_loading || _documents.isEmpty) return;
+
+    final snapshot = _currentSessionSnapshot();
     try {
       var store = _sessionStore;
       if (store == null) {
-        store = SessionStore(directory: await getApplicationSupportDirectory());
+        final directory = await getApplicationSupportDirectory();
+        store = SessionStore(directory: directory);
         _sessionStore = store;
+        _recoveryStore ??= RecoveryStore(
+          directory: Directory('${directory.path}/recovery-history'),
+        );
       }
-
-      await store.save(SessionSnapshot(
-        documents: _documents,
-        activeIndex: _activeIndex,
-      ));
+      await store.save(snapshot);
     } catch (error) {
-      // Session recovery is best-effort; the user-selected export is separate.
       debugPrint('Waffleish session save failed: $error');
     }
+
+    try {
+      final recovery = _recoveryStore;
+      if (recovery != null) {
+        await recovery.checkpoint(
+          snapshot,
+          force: createRecoverySnapshot,
+        );
+      }
+    } catch (error) {
+      debugPrint('Waffleish recovery checkpoint failed: $error');
+    }
+  }
+
+  Future<void> _showRecoveryHistory() async {
+    await _persistSession(createRecoverySnapshot: true);
+    if (!mounted) return;
+    final recovery = _recoveryStore;
+    if (recovery == null) {
+      _message('Recovery history is not available right now.');
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _RecoveryHistoryDialog(
+        store: recovery,
+        currentSnapshot: _currentSessionSnapshot(),
+        onRestore: _restoreRecoverySnapshot,
+      ),
+    );
+  }
+
+  Future<void> _restoreRecoverySnapshot(SessionSnapshot snapshot) async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Restore recovery point?'),
+        content: Text(
+          'This replaces the current workspace with ${snapshot.documents.length} '
+          'document(s). A recovery point of the current workspace will be kept first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || discard != true) return;
+
+    _cancelScheduledPersistence();
+    await _persistSession(createRecoverySnapshot: true);
+    if (!mounted) return;
+
+    final restoredDocuments = snapshot.documents.toList();
+    if (restoredDocuments.isEmpty) {
+      restoredDocuments.add(_blankDocument());
+    }
+    final restoredIndex = math.max(
+      0,
+      math.min(snapshot.activeIndex, restoredDocuments.length - 1),
+    );
+
+    setState(() {
+      _documents
+        ..clear()
+        ..addAll(restoredDocuments);
+      _activeIndex = restoredIndex;
+      _resetDocumentHistories();
+      _editor.value = _historyFor(_active!).currentValue!;
+      _suggestions = const [];
+    });
+    unawaited(_persistSession());
+    _message('Recovery point restored.');
   }
 
   void _cancelScheduledPersistence() {
@@ -746,47 +836,223 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _focus.requestFocus();
   }
 
-  Future<void> _closeDocument(int index) async {
-    final document = _documents[index];
-    if (document.isDirty) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Unsaved changes'),
-          content: Text('Close ${document.name} and discard its unsaved changes?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Discard')),
-          ],
-        ),
-      );
-      if (!mounted || discard != true) {
-        return;
-      }
+  Future<bool> _confirmClosingDocuments(
+    List<EditorDocument> documents,
+  ) async {
+    final dirtyCount = documents.where((document) => document.isDirty).length;
+    if (dirtyCount == 0) return true;
+
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Unsaved documents'),
+            content: Text(
+              dirtyCount == 1
+                  ? 'One document has unsaved changes. Close it and discard those changes?'
+                  : '$dirtyCount documents have unsaved changes. Close them and discard those changes?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Discard and close'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _closeDocuments(Set<String> documentIds) async {
+    final closing = _documents
+        .where((document) => documentIds.contains(document.id))
+        .toList();
+    if (closing.isEmpty) return;
+    if (!await _confirmClosingDocuments(closing) || !mounted) return;
+
+    final currentId = _active?.id;
+    final previousIndex = _activeIndex;
+    for (final document in closing) {
+      _histories.remove(document.id);
+      _savedContents.remove(document.id);
+      _savedFormats.remove(document.id);
     }
-    final removed = _documents[index];
-    _histories.remove(removed.id);
-    _savedContents.remove(removed.id);
-    _savedFormats.remove(removed.id);
+
+    final remaining = _documents
+        .where((document) => !documentIds.contains(document.id))
+        .toList();
+    if (remaining.isEmpty) {
+      final blank = _blankDocument();
+      remaining.add(blank);
+      _savedContents[blank.id] = '';
+      _savedFormats[blank.id] = _formatSignature(blank);
+    }
+
+    final stillActive = currentId == null
+        ? -1
+        : remaining.indexWhere((document) => document.id == currentId);
+    final nextIndex = stillActive >= 0
+        ? stillActive
+        : math.min(previousIndex, remaining.length - 1);
+
     setState(() {
-      _documents.removeAt(index);
-      if (_documents.isEmpty) {
-        final blank = _blankDocument();
-        _documents.add(blank);
-        _savedContents[blank.id] = '';
-        _historyFor(blank);
-      }
-      if (index < _activeIndex) {
-        _activeIndex--;
-      }
-      if (_activeIndex >= _documents.length) {
-        _activeIndex = _documents.length - 1;
-      }
-      _activeIndex = math.max(0, _activeIndex);
-      _editor.value = _historyFor(_documents[_activeIndex]).currentValue!;
+      _documents
+        ..clear()
+        ..addAll(remaining);
+      _activeIndex = math.max(0, nextIndex);
+      _editor.value = _historyFor(_active!).currentValue!;
       _suggestions = const [];
     });
     unawaited(_persistSession());
+  }
+
+  Future<void> _closeDocument(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    await _closeDocuments({_documents[index].id});
+  }
+
+  Future<void> _closeOtherDocuments(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    final keepId = _documents[index].id;
+    final ids = _documents
+        .where((document) => document.id != keepId)
+        .map((document) => document.id)
+        .toSet();
+    await _closeDocuments(ids);
+    if (!mounted) return;
+    final keepIndex =
+        _documents.indexWhere((document) => document.id == keepId);
+    if (keepIndex >= 0) _activate(keepIndex);
+  }
+
+  Future<void> _closeAllDocuments() async {
+    await _closeDocuments(_documents.map((document) => document.id).toSet());
+  }
+
+  String _newDocumentId() {
+    var id = DateTime.now().microsecondsSinceEpoch.toString();
+    var suffix = 1;
+    while (_documents.any((document) => document.id == id)) {
+      id = '${DateTime.now().microsecondsSinceEpoch}-$suffix';
+      suffix++;
+    }
+    return id;
+  }
+
+  Future<String?> _requestDocumentName(String initialName) {
+    var name = initialName;
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rename document'),
+        content: TextFormField(
+          initialValue: initialName,
+          autofocus: true,
+          onChanged: (value) => name = value,
+          onFieldSubmitted: (value) =>
+              Navigator.pop(dialogContext, value.trim()),
+          decoration: const InputDecoration(
+            labelText: 'Document name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, name.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _renameDocument(int index) async {
+    if (index < 0 || index >= _documents.length) return;
+    final document = _documents[index];
+    final name = await _requestDocumentName(document.name);
+    if (!mounted || name == null || name == document.name) return;
+    if (name.isEmpty || name.contains('/') || name.contains(r'\\')) {
+      _message('Enter a valid document name without folder separators.');
+      return;
+    }
+
+    try {
+      var updatedUri = document.uri;
+      if (document.uri != null) {
+        final renamed = await Saf().rename(document.uri!, name);
+        updatedUri = renamed.uri;
+      }
+      if (!mounted) return;
+      final currentIndex =
+          _documents.indexWhere((item) => item.id == document.id);
+      if (currentIndex < 0) return;
+      setState(() {
+        _documents[currentIndex] =
+            _documents[currentIndex].copyWith(name: name, uri: updatedUri);
+      });
+      unawaited(_persistSession());
+      _message('Renamed to $name');
+    } catch (error) {
+      _message('Could not rename this document: $error');
+    }
+  }
+
+  void _duplicateDocument(int index) {
+    if (index < 0 || index >= _documents.length) return;
+    final original = _documents[index];
+    var name = '${original.name} copy';
+    var suffix = 2;
+    while (_documents.any((document) => document.name == name)) {
+      name = '${original.name} copy $suffix';
+      suffix++;
+    }
+
+    final duplicate = original.copyWith(
+      name: name,
+      clearUri: true,
+      clearParentUri: true,
+      isDirty: true,
+    );
+    final value = TextEditingValue(
+      text: duplicate.content,
+      selection: TextSelection.collapsed(offset: duplicate.content.length),
+    );
+    setState(() {
+      _documents.add(duplicate);
+      _activeIndex = _documents.length - 1;
+      _historyFor(duplicate).reset(value);
+      _editor.value = value;
+      _suggestions = const [];
+    });
+    _focus.requestFocus();
+    unawaited(_persistSession());
+  }
+
+  void _handleDocumentMenu(int index, String action) {
+    switch (action) {
+      case 'rename':
+        unawaited(_renameDocument(index));
+        break;
+      case 'duplicate':
+        _duplicateDocument(index);
+        break;
+      case 'close':
+        unawaited(_closeDocument(index));
+        break;
+      case 'closeOthers':
+        unawaited(_closeOtherDocuments(index));
+        break;
+      case 'closeAll':
+        unawaited(_closeAllDocuments());
+        break;
+    }
   }
 
   void _findMatch(String query, {bool backwards = false}) {
@@ -1083,6 +1349,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 case 'fileFormat':
                   unawaited(_showFileFormatSettings());
                   break;
+                case 'recoveryHistory':
+                  unawaited(_showRecoveryHistory());
+                  break;
                 case 'settings':
                   _showSettings();
                   break;
@@ -1182,6 +1451,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   ),
                 ),
                 const PopupMenuItem(
+                  value: 'recoveryHistory',
+                  child: ListTile(
+                    leading: Icon(Icons.history),
+                    title: Text('Recovery history'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
                   value: 'settings',
                   child: ListTile(
                     leading: Icon(Icons.tune),
@@ -1271,7 +1548,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   Widget _documentStrip() => SizedBox(
-        height: 46,
+        height: 48,
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           scrollDirection: Axis.horizontal,
@@ -1286,16 +1563,100 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               child: Container(
                 padding: const EdgeInsets.only(left: 11, right: 4),
                 decoration: BoxDecoration(
-                  color: selected ? const Color(0xFF282631) : const Color(0xFF19181F),
+                  color: selected
+                      ? const Color(0xFF282631)
+                      : const Color(0xFF19181F),
                   borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: selected ? const Color(0xFF66569B) : const Color(0xFF292832)),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFF66569B)
+                        : const Color(0xFF292832),
+                  ),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (doc.isDirty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.circle, size: 7, color: Color(0xFFB7A4FF))),
-                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 145), child: Text(doc.name, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: selected ? Colors.white : Colors.white60))),
-                  const SizedBox(width: 4),
-                  InkWell(onTap: () => _closeDocument(index), child: const Padding(padding: EdgeInsets.all(5), child: Icon(Icons.close, size: 14, color: Colors.white54))),
+                  if (doc.isDirty)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Icon(
+                        Icons.circle,
+                        size: 7,
+                        color: Color(0xFFB7A4FF),
+                      ),
+                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 145),
+                    child: Text(
+                      doc.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: selected ? Colors.white : Colors.white60,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  PopupMenuButton<String>(
+                    tooltip: 'Document actions',
+                    padding: EdgeInsets.zero,
+                    iconSize: 17,
+                    icon: const Icon(Icons.more_vert, color: Colors.white54),
+                    onSelected: (value) => _handleDocumentMenu(index, value),
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: ListTile(
+                          leading: Icon(Icons.drive_file_rename_outline),
+                          title: Text('Rename'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'duplicate',
+                        child: ListTile(
+                          leading: Icon(Icons.copy_all_outlined),
+                          title: Text('Duplicate'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'close',
+                        child: ListTile(
+                          leading: Icon(Icons.close),
+                          title: Text('Close'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'closeOthers',
+                        child: ListTile(
+                          leading: Icon(Icons.tab_unselected),
+                          title: Text('Close other documents'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'closeAll',
+                        child: ListTile(
+                          leading: Icon(Icons.clear_all),
+                          title: Text('Close all documents'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
+                  ),
+                  InkWell(
+                    onTap: () => _closeDocument(index),
+                    borderRadius: BorderRadius.circular(20),
+                    child: const Padding(
+                      padding: EdgeInsets.all(5),
+                      child: Icon(
+                        Icons.close,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ),
                 ]),
               ),
             );
