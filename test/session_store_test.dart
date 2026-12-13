@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -79,7 +80,39 @@ void main() {
     expect(restored!.documents.single.content, 'latest text');
   });
 
-  test('recovers a complete pending snapshot when the main file is damaged', () async {
+  test('chooses a newer flushed pending snapshot after interruption', () async {
+    final committed = SessionSnapshot(
+      activeIndex: 0,
+      documents: const [
+        EditorDocument(id: 'draft', name: 'Untitled 1', content: 'older committed text'),
+      ],
+    );
+    await store.save(committed);
+
+    final sessionFile = File('${directory.path}/waffleish-session.json');
+    final pendingFile = File('${sessionFile.path}.tmp');
+    final newerSnapshot = SessionSnapshot(
+      activeIndex: 0,
+      documents: const [
+        EditorDocument(id: 'draft', name: 'Untitled 1', content: 'newest flushed text'),
+      ],
+    );
+    await pendingFile.writeAsString(
+      jsonEncode({
+        'formatVersion': 1,
+        'savedAtMicros': DateTime.now().microsecondsSinceEpoch + 1000000,
+        'generation': 99,
+        'session': newerSnapshot.toJson(),
+      }),
+      flush: true,
+    );
+
+    final restored = await store.restore();
+
+    expect(restored!.documents.single.content, 'newest flushed text');
+  });
+
+  test('recovers a pending snapshot when the main file is damaged', () async {
     await directory.create(recursive: true);
     final mainFile = File('${directory.path}/waffleish-session.json');
     await mainFile.writeAsString('{broken json');
@@ -93,6 +126,19 @@ void main() {
 
     expect(restored, isNotNull);
     expect(restored!.documents.single.content, 'recovered draft');
+  });
+
+  test('reads the original unwrapped session format', () async {
+    await directory.create(recursive: true);
+    final mainFile = File('${directory.path}/waffleish-session.json');
+    await mainFile.writeAsString(
+      '{"activeIndex":0,"documents":['
+      '{"id":"legacy","name":"notes.txt","content":"legacy draft"}]}',
+    );
+
+    final restored = await store.restore();
+
+    expect(restored!.documents.single.content, 'legacy draft');
   });
 
   test('returns null when no session has been saved', () async {

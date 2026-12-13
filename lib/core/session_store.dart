@@ -48,22 +48,30 @@ class SessionSnapshot {
 /// Stores session snapshots in the app-private support directory.
 ///
 /// Each write is serialized and committed by renaming a fully flushed
-/// temporary file over the previous snapshot. A killed process therefore
-/// leaves either the last complete snapshot or a complete pending snapshot,
-/// rather than a half-written JSON file.
+/// temporary file over the previous snapshot. If Android terminates the app
+/// between the flush and rename, restore compares both complete snapshots
+/// and chooses the newest one.
 class SessionStore {
   SessionStore({required this.directory});
 
   final Directory directory;
 
   Future<void> _writeQueue = Future<void>.value();
+  int _generation = 0;
 
   File get _sessionFile => File('${directory.path}/waffleish-session.json');
 
   File get _temporaryFile => File('${_sessionFile.path}.tmp');
 
   Future<void> save(SessionSnapshot snapshot) {
-    final contents = jsonEncode(snapshot.toJson());
+    final generation = ++_generation;
+    final savedAtMicros = DateTime.now().microsecondsSinceEpoch;
+    final contents = jsonEncode({
+      'formatVersion': 1,
+      'savedAtMicros': savedAtMicros,
+      'generation': generation,
+      'session': snapshot.toJson(),
+    });
 
     final write = _writeQueue.then((_) async {
       await directory.create(recursive: true);
@@ -83,22 +91,56 @@ class SessionStore {
   Future<SessionSnapshot?> restore() async {
     await _writeQueue;
 
-    // Prefer the last committed snapshot. The temporary candidate is only a
-    // fallback for recovery if the committed file is absent or damaged.
-    for (final candidate in [_sessionFile, _temporaryFile]) {
+    final candidates = <
+        ({SessionSnapshot snapshot, int savedAtMicros, int generation})>[];
+
+    for (final file in [_sessionFile, _temporaryFile]) {
       try {
-        if (!await candidate.exists()) {
+        if (!await file.exists()) {
           continue;
         }
-        final decoded = jsonDecode(await candidate.readAsString());
+
+        final decoded = jsonDecode(await file.readAsString());
         if (decoded is! Map) {
           continue;
         }
-        return SessionSnapshot.fromJson(Map<String, dynamic>.from(decoded));
+
+        final data = Map<String, dynamic>.from(decoded);
+        final rawSession = data['session'];
+        if (rawSession is Map) {
+          candidates.add((
+            snapshot: SessionSnapshot.fromJson(
+              Map<String, dynamic>.from(rawSession),
+            ),
+            savedAtMicros: data['savedAtMicros'] is int
+                ? data['savedAtMicros'] as int
+                : 0,
+            generation:
+                data['generation'] is int ? data['generation'] as int : 0,
+          ));
+        } else {
+          // Accept the original 0.1.0/0.1.1 snapshot format.
+          candidates.add((
+            snapshot: SessionSnapshot.fromJson(data),
+            savedAtMicros: 0,
+            generation: 0,
+          ));
+        }
       } catch (_) {
-        // Try the pending snapshot if the main snapshot is damaged.
+        // Ignore an incomplete/corrupt candidate and inspect the other one.
       }
     }
-    return null;
+
+    if (candidates.isEmpty) {
+      return null;
+    }
+
+    candidates.sort((a, b) {
+      final byTimestamp = b.savedAtMicros.compareTo(a.savedAtMicros);
+      return byTimestamp != 0
+          ? byTimestamp
+          : b.generation.compareTo(a.generation);
+    });
+    return candidates.first.snapshot;
   }
 }
