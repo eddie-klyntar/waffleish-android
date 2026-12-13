@@ -83,15 +83,16 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ### 0.5.0 — Smart completion parity
 
-**Focus:** bring the useful parts of desktop document-local completion to Android.
+**Status:** implemented in source with automated completion and formatter tests; CI and real-device keyboard/IME validation are the remaining release gates.
 
-- Suggestions for recurring words, identifiers and declarations from the active document.
-- Markup tag and CSS class suggestions when editing relevant plain-text files.
-- Automatic closing markup tags as an optional setting.
-- Better cursor-aware suggestion refresh.
-- Keep suggestions lightweight, dismissible and respectful of the mobile keyboard.
+- Rank recurring words, identifiers and common declaration forms found in the active document.
+- Suggest common and document-local markup tags while completing an unfinished tag in HTML, HTM, XHTML, XML, SVG, JSX, TSX, Vue and Svelte files.
+- Suggest classes collected from local class/className attributes and CSS class selectors while completing an attribute value or CSS selector in markup, CSS, SCSS, Sass and Less files.
+- Refresh suggestions as the caret moves, suppress the strip for selected ranges, and keep the existing explicit-tap insertion model.
+- Add optional automatic closing tags when the user types >; the setting is off by default and skips void elements, self-closing tags, unfinished quoted attributes and an existing matching closer.
+- Keep the feature lexical and lightweight: it does not parse, highlight, execute, compile or format source code.
 
-**Completion gate:** suggestions never leak across documents, never alter text without an explicit user action, and remain responsive in large documents.
+**Completion gate:** suggestions never leak across documents, never alter text without an explicit user action, and remain responsive in large documents. CI formatting, analysis, tests and Android package builds must pass; the actual Android IME/keyboard flow still needs a device check.
 
 ### 0.6.0 — Appearance and typography
 
@@ -135,4 +136,4 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ## Current baseline
 
-The 0.4.0 Android implementation includes the editor shell, multiple documents, SAF-backed source tracking, Save / Save As / Export copy, explicit overwrite confirmation, supported text encodings and newline-style handling, durable app-private session recovery, timestamped recovery history, cursor/selection restoration, recovery compare/restore/cleanup, document rename/duplicate/close operations, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.
+The 0.4.0 Android implementation includes the editor shell, multiple documents, SAF-backed source tracking, Save / Save As / Export copy, explicit overwrite confirmation, supported text encodings and newline-style handling, durable app-private session recovery, timestamped recovery history, cursor/selection restoration, recovery compare/restore/cleanup, document rename/duplicate/close operations, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, context-aware document-local completion for words, declarations, markup tags and CSS classes, optional markup tag auto-closing, and text-size control.
