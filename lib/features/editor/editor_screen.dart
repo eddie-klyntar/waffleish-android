@@ -10,6 +10,7 @@ import 'package:saf/saf.dart';
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
 import '../../core/pairing_text_input_formatter.dart';
+import '../../core/markup_tag_auto_close_formatter.dart';
 import '../../core/recovery_store.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
@@ -39,8 +40,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   double _fontSize = 16;
   bool _smartSuggestions = true;
   bool _pairDelimiters = true;
+  bool _autoCloseMarkupTags = false;
   bool _loading = true;
-  List<String> _suggestions = const [];
+  List<SmartCompletionItem> _suggestions = const [];
 
   EditorDocument? get _active => _documents.isEmpty ? null : _documents[_activeIndex];
 
@@ -113,15 +115,34 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
     final selection = _editor.selection;
     _historyFor(document).updateSelection(selection);
+    final previousSuggestions = _suggestions;
+    _refreshSuggestions(
+      document.content,
+      selection,
+      documentName: document.name,
+    );
+    final suggestionsChanged = previousSuggestions.length != _suggestions.length ||
+        List.generate(
+          previousSuggestions.length < _suggestions.length
+              ? previousSuggestions.length
+              : _suggestions.length,
+          (index) =>
+              previousSuggestions[index].label == _suggestions[index].label &&
+              previousSuggestions[index].kind == _suggestions[index].kind,
+        ).any((same) => !same);
     final base = _selectionBase(_editor.value);
     final extent = _selectionExtent(_editor.value);
-    if (document.selectionBaseOffset != base ||
-        document.selectionExtentOffset != extent) {
+    final selectionChanged = document.selectionBaseOffset != base ||
+        document.selectionExtentOffset != extent;
+    if (selectionChanged) {
       _documents[_activeIndex] = document.copyWith(
         selectionBaseOffset: base,
         selectionExtentOffset: extent,
       );
       _schedulePersistence();
+    }
+    if ((selectionChanged || suggestionsChanged) && mounted) {
+      setState(() {});
     }
   }
 
@@ -297,6 +318,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _editor.value = _historyFor(_active!).currentValue!;
       _suggestions = const [];
     });
+    _refreshSuggestions(
+      _editor.text,
+      _editor.selection,
+      documentName: _active?.name,
+    );
     unawaited(_persistSession());
     _message('Recovery point restored.');
   }
@@ -340,17 +366,28 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         selectionExtentOffset: _selectionExtent(_editor.value),
         isDirty: _isDirtyAfterEdit(document, value),
       );
-      _refreshSuggestions(value, _editor.selection);
+      _refreshSuggestions(value, _editor.selection, documentName: document.name);
     });
     _schedulePersistence();
   }
 
-  void _refreshSuggestions(String value, TextSelection selection) {
-    final cursor = selection.isValid ? selection.baseOffset : value.length;
+  void _refreshSuggestions(
+    String value,
+    TextSelection selection, {
+    String? documentName,
+  }) {
+    if (!_smartSuggestions || !selection.isValid || !selection.isCollapsed) {
+      _suggestions = const [];
+      return;
+    }
+    final cursor = selection.extentOffset;
     final prefix = SmartCompletion.prefixBeforeCursor(value, cursor) ?? '';
-    _suggestions = _smartSuggestions
-        ? SmartCompletion.suggestions(value, prefix)
-        : const [];
+    _suggestions = SmartCompletion.complete(
+      text: value,
+      prefix: prefix,
+      cursor: cursor,
+      documentName: documentName ?? _active?.name ?? '',
+    );
   }
 
   void _applyProgrammaticEdit(
@@ -371,7 +408,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
-      _refreshSuggestions(value.text, value.selection);
+      _refreshSuggestions(value.text, value.selection, documentName: document.name);
     });
     _schedulePersistence();
   }
@@ -390,7 +427,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         isDirty: _isDirtyAfterEdit(document, value.text),
       );
       _editor.value = value;
-      _refreshSuggestions(value.text, value.selection);
+      _refreshSuggestions(value.text, value.selection, documentName: document.name);
     });
     _schedulePersistence();
   }
@@ -436,6 +473,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _editor.value = nextValue;
       _suggestions = const [];
     });
+    _refreshSuggestions(nextValue.text, nextValue.selection, documentName: next.name);
     unawaited(_persistSession());
   }
 
@@ -564,6 +602,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           _message('Could not open ${file.name}: $error');
         }
       }
+      _refreshSuggestions(
+        _editor.text,
+        _editor.selection,
+        documentName: _active?.name,
+      );
       unawaited(_persistSession());
       _focus.requestFocus();
     } catch (error) {
@@ -865,17 +908,19 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _message('Format set to ${encoding.label} · ${lineEnding.label}');
   }
 
-  void _insertSuggestion(String suggestion) {
+  void _insertSuggestion(SmartCompletionItem suggestion) {
     final value = _editor.value;
     final cursor = value.selection.isValid
-        ? value.selection.baseOffset
+        ? value.selection.extentOffset
         : value.text.length;
     final prefix = SmartCompletion.prefixBeforeCursor(value.text, cursor) ?? '';
     final start = cursor - prefix.length;
-    final text = value.text.replaceRange(start, cursor, suggestion);
+    final text = value.text.replaceRange(start, cursor, suggestion.insertText);
     _applyProgrammaticEdit(TextEditingValue(
       text: text,
-      selection: TextSelection.collapsed(offset: start + suggestion.length),
+      selection: TextSelection.collapsed(
+        offset: start + suggestion.insertText.length,
+      ),
     ));
     _focus.requestFocus();
   }
@@ -1306,6 +1351,16 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-close markup tags'),
+                  subtitle: const Text('Insert a matching closing tag in HTML, XML, SVG and JSX files.'),
+                  value: _autoCloseMarkupTags,
+                  onChanged: (value) {
+                    setState(() => _autoCloseMarkupTags = value);
+                    refresh(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
                   title: const Text('Pair brackets and quotes'),
                   value: _pairDelimiters,
                   onChanged: (value) {
@@ -1601,6 +1656,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 textAlignVertical: TextAlignVertical.top,
                 inputFormatters: [
                   PairingTextInputFormatter(enabled: _pairDelimiters),
+                  MarkupTagAutoCloseFormatter(
+                    documentName: document.name,
+                    enabled: _autoCloseMarkupTags,
+                  ),
                 ],
                 autocorrect: false,
                 enableSuggestions: false,
@@ -1755,7 +1814,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           itemCount: _suggestions.length,
           separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) => ActionChip(
-            label: Text(_suggestions[index], style: const TextStyle(fontSize: 12)),
+            label: Text(
+              _suggestions[index].label,
+              style: const TextStyle(fontSize: 12),
+            ),
             visualDensity: VisualDensity.compact,
             onPressed: () => _insertSuggestion(_suggestions[index]),
           ),
