@@ -196,6 +196,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
     _resetDocumentHistories();
     _editor.value = _historyFor(_active!).currentValue!;
+    _refreshSuggestions(
+      _editor.text,
+      _editor.selection,
+      documentName: _active?.name,
+    );
     if (mounted) {
       setState(() => _loading = false);
       // Persist even a newly-created blank session, so the session file is
@@ -995,6 +1000,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _editor.value = _historyFor(_active!).currentValue!;
       _suggestions = const [];
     });
+    _refreshSuggestions(
+      _editor.text,
+      _editor.selection,
+      documentName: _active?.name,
+    );
     unawaited(_persistSession());
     return true;
   }
@@ -1126,6 +1136,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _editor.value = value;
       _suggestions = const [];
     });
+    _refreshSuggestions(
+      value.text,
+      value.selection,
+      documentName: duplicate.name,
+    );
     _focus.requestFocus();
     unawaited(_persistSession());
   }
@@ -1345,7 +1360,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   title: const Text('Smart suggestions'),
                   value: _smartSuggestions,
                   onChanged: (value) {
-                    setState(() => _smartSuggestions = value);
+                    setState(() {
+                      _smartSuggestions = value;
+                      _refreshSuggestions(
+                        _editor.text,
+                        _editor.selection,
+                        documentName: _active?.name,
+                      );
+                    });
                     refresh(() {});
                   },
                 ),
