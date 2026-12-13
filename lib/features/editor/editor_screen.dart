@@ -910,12 +910,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         false;
   }
 
-  Future<void> _closeDocuments(Set<String> documentIds) async {
+  Future<bool> _closeDocuments(Set<String> documentIds) async {
     final closing = _documents
         .where((document) => documentIds.contains(document.id))
         .toList();
-    if (closing.isEmpty) return;
-    if (!await _confirmClosingDocuments(closing) || !mounted) return;
+    if (closing.isEmpty) return true;
+    if (!await _confirmClosingDocuments(closing) || !mounted) return false;
 
     final currentId = _active?.id;
     final previousIndex = _activeIndex;
@@ -951,6 +951,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _suggestions = const [];
     });
     unawaited(_persistSession());
+    return true;
   }
 
   Future<void> _closeDocument(int index) async {
@@ -965,8 +966,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         .where((document) => document.id != keepId)
         .map((document) => document.id)
         .toSet();
-    await _closeDocuments(ids);
-    if (!mounted) return;
+    final closed = await _closeDocuments(ids);
+    if (!mounted || !closed) return;
     final keepIndex =
         _documents.indexWhere((document) => document.id == keepId);
     if (keepIndex >= 0) _activate(keepIndex);
