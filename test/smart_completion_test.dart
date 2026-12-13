@@ -70,7 +70,7 @@ renderPanel();
       final attributeSuggestions = SmartCompletion.complete(
         text: markup,
         prefix: 'pri',
-        cursor: markup.length,
+        cursor: markup.lastIndexOf('pri') + 3,
         documentName: 'index.html',
       );
       expect(
@@ -94,7 +94,7 @@ renderPanel();
       final cssSuggestions = SmartCompletion.complete(
         text: stylesheet,
         prefix: 'pri',
-        cursor: stylesheet.length,
+        cursor: stylesheet.lastIndexOf('pri') + 3,
         documentName: 'site.css',
       );
       expect(cssSuggestions.first.label, 'primary-button');
