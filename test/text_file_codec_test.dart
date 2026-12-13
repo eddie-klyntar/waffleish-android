@@ -38,9 +38,28 @@ void main() {
       expect(little.text, 'A\n');
       expect(little.encoding, TextEncoding.utf16Le);
       expect(little.hasBom, isTrue);
-      expect(big.text, 'B\r');
+      expect(big.text, 'B\n');
       expect(big.encoding, TextEncoding.utf16Be);
       expect(big.lineEnding, LineEnding.cr);
+    });
+
+    test('detects BOM-less UTF-16 LE and BE text', () {
+      for (final encoding in [
+        TextEncoding.utf16Le,
+        TextEncoding.utf16Be,
+      ]) {
+        final bytes = TextFileCodec.encode(
+          'alpha\nbeta',
+          encoding: encoding,
+          lineEnding: LineEnding.cr,
+        );
+        final decoded = TextFileCodec.decode(bytes);
+
+        expect(decoded.text, 'alpha\nbeta');
+        expect(decoded.encoding, encoding);
+        expect(decoded.lineEnding, LineEnding.cr);
+        expect(decoded.hasBom, isFalse);
+      }
     });
 
     test('requires an explicit legacy encoding for malformed UTF-8', () {
