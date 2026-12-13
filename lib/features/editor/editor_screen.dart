@@ -45,8 +45,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _autosave?.cancel();
-    _autosaveMaxWait?.cancel();
+    _cancelScheduledPersistence();
     unawaited(_persistSession());
     _editor.dispose();
     _focus.dispose();
@@ -58,8 +57,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      _autosave?.cancel();
-      _autosaveMaxWait?.cancel();
+      _cancelScheduledPersistence();
       unawaited(_persistSession());
     }
   }
@@ -120,6 +118,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
 
+  void _cancelScheduledPersistence() {
+    _autosave?.cancel();
+    _autosave = null;
+    _autosaveMaxWait?.cancel();
+    _autosaveMaxWait = null;
+  }
+
   void _schedulePersistence() {
     _autosave?.cancel();
     // Save quickly after a pause, but also checkpoint at least once per
@@ -135,10 +140,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   void _flushScheduledPersistence() {
-    _autosave?.cancel();
-    _autosave = null;
-    _autosaveMaxWait?.cancel();
-    _autosaveMaxWait = null;
+    _cancelScheduledPersistence();
     unawaited(_persistSession());
   }
 
