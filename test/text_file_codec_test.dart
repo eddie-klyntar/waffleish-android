@@ -105,6 +105,21 @@ void main() {
         throwsA(isA<FormatException>()),
       );
     });
+
+    test('rejects malformed UTF-16 surrogate pairs', () {
+      expect(
+        () => TextFileCodec.decode(
+          Uint8List.fromList([0xFF, 0xFE, 0x00, 0xD8]),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => TextFileCodec.decode(
+          Uint8List.fromList([0xFF, 0xFE, 0x00, 0xDC]),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 
   group('TextFileCodec encoding', () {
