@@ -9,8 +9,8 @@ import 'package:saf/saf.dart';
 
 import '../../core/editor_document.dart';
 import '../../core/editor_history.dart';
-import '../../core/pairing_text_input_formatter.dart';
 import '../../core/markup_tag_auto_close_formatter.dart';
+import '../../core/pairing_text_input_formatter.dart';
 import '../../core/recovery_store.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
