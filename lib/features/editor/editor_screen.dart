@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -10,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/editor_document.dart';
 import '../../core/pairing_text_input_formatter.dart';
+import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -24,6 +23,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   final _focus = FocusNode();
   final _documents = <EditorDocument>[];
   Timer? _autosave;
+  SessionStore? _sessionStore;
   int _activeIndex = 0;
   double _fontSize = 16;
   bool _smartSuggestions = true;
@@ -44,6 +44,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _autosave?.cancel();
+    unawaited(_persistSession());
     _editor.dispose();
     _focus.dispose();
     super.dispose();
@@ -51,14 +52,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _autosave?.cancel();
       unawaited(_persistSession());
     }
-  }
-
-  Future<File> _sessionFile() async {
-    final directory = await getApplicationSupportDirectory();
-    return File('${directory.path}/waffleish-session.json');
   }
 
   EditorDocument _blankDocument() => EditorDocument(
@@ -69,45 +68,61 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Future<void> _restoreSession() async {
     try {
-      final file = await _sessionFile();
-      if (await file.exists()) {
-        final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-        final saved = data['documents'] as List<dynamic>? ?? const [];
-        _documents.addAll(saved.map((item) => EditorDocument.fromJson(
-              Map<String, Object?>.from(item as Map),
-            )));
+      final directory = await getApplicationSupportDirectory();
+      final store = SessionStore(directory: directory);
+      _sessionStore = store;
+      final saved = await store.restore();
+      if (saved != null) {
+        _documents.addAll(saved.documents);
         if (_documents.isNotEmpty) {
-          _activeIndex = math.max(0, math.min(data['activeIndex'] as int? ?? 0, _documents.length - 1));
+          _activeIndex = math.max(0, math.min(saved.activeIndex, _documents.length - 1));
         }
       }
-    } catch (_) {
-      // Ignore a damaged recovery file and start with a clean document.
+    } catch (error) {
+      debugPrint('Waffleish session restore failed: $error');
     }
+
     if (_documents.isEmpty) {
       _documents.add(_blankDocument());
     }
     _editor.text = _active!.content;
     if (mounted) {
       setState(() => _loading = false);
+      // Persist even a newly-created blank session, so the session file is
+      // always present before the first background/termination event.
+      unawaited(_persistSession());
     }
   }
 
   Future<void> _persistSession() async {
+    if (_loading || _documents.isEmpty) {
+      return;
+    }
+
     try {
-      final file = await _sessionFile();
-      await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode({
-        'activeIndex': _activeIndex,
-        'documents': _documents.map((document) => document.toJson()).toList(),
-      }), flush: true);
-    } catch (_) {
+      var store = _sessionStore;
+      if (store == null) {
+        store = SessionStore(directory: await getApplicationSupportDirectory());
+        _sessionStore = store;
+      }
+
+      await store.save(SessionSnapshot(
+        documents: _documents,
+        activeIndex: _activeIndex,
+      ));
+    } catch (error) {
       // Session recovery is best-effort; the user-selected export is separate.
+      debugPrint('Waffleish session save failed: $error');
     }
   }
 
   void _schedulePersistence() {
     _autosave?.cancel();
-    _autosave = Timer(const Duration(milliseconds: 450), _persistSession);
+    // Persist frequently while typing. Lifecycle callbacks provide an extra
+    // flush, not the only opportunity to save an unsaved draft.
+    _autosave = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_persistSession());
+    });
   }
 
   void _onTextChanged(String value) {

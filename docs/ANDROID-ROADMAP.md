@@ -30,6 +30,19 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 **Completion gate:** CI generates all launcher resources; formatting, analysis and tests pass; install a fresh build on a Samsung device and confirm the icon, keyboard, navigation insets and basic writing flow.
 
+### 0.1.2 — Durable session persistence
+
+**Focus:** restore the complete writing session after the app is removed from recents, backgrounded, or its process is reclaimed.
+
+- Checkpoint all open documents, including unsaved notes and the in-memory contents of opened files, to app-private storage while typing.
+- Restore document contents, names, order, saved/dirty state, source URI metadata and the active document on relaunch.
+- Use short debounced checkpoints while editing; lifecycle callbacks provide an extra flush, not the only persistence mechanism.
+- Serialize writes so older snapshots cannot overwrite newer edits.
+- Commit snapshots through a flushed temporary file and atomic rename; attempt the pending snapshot if the committed snapshot is damaged.
+- Keep drafts local and independent from the external file provider, so recovery does not depend on the original document URI remaining available.
+
+**Completion gate:** automated tests cover multi-document restore, unsaved drafts, opened-file content, active-document selection, queued writes and damaged-snapshot recovery; real-device testing must include swipe-away from recents, force-stop/relaunch, and ordinary app switching.
+
 ### 0.2.0 — Editing essentials
 
 **Focus:** make the text-editing core dependable before expanding the workspace.
@@ -122,4 +135,4 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ## Current baseline
 
-The initial Android implementation includes the editor shell, multiple in-memory documents, system file picking/export, app-private session snapshots, basic Find Next, document-local word suggestions, delimiter pairing and text-size control. See the feature matrix in the [README](../README.md) and the [porting baseline](PORTING-BASELINE.md).
+The 0.1.2 Android implementation includes the editor shell, multiple documents, system file picking/export, frequent app-private session checkpoints with multi-document recovery, basic Find Next, document-local word suggestions, delimiter pairing and text-size control. See the feature matrix in the [README](../README.md) and the [porting baseline](PORTING-BASELINE.md).

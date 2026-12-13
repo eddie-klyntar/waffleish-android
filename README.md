@@ -9,7 +9,8 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Flutter Material 3 interface with an opaque, distraction-light editor surface.
 - Multiple in-memory documents with a horizontally scrollable document switcher.
 - Create, open and export text documents through Android's system document picker (Storage Access Framework via file_picker).
-- Session persistence in the app-private support directory; unsaved text is restored when the app is reopened.
+- Frequent session checkpoints to app-private storage; all open documents, including unsaved notes and opened-file contents, are restored from the latest completed checkpoint after process termination or relaunch.
+- Serialized, atomic snapshot writes with a recoverable temporary snapshot to reduce corruption and stale-write risks.
 - Basic case-insensitive Find / Find Next.
 - Document-local word suggestions, ranked by frequency.
 - Optional automatic pairing for brackets, braces, quotation marks and backticks.
@@ -39,7 +40,7 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 
 The staged update plan, priorities, dependencies and completion gates live in [docs/ANDROID-ROADMAP.md](docs/ANDROID-ROADMAP.md).
 
-The guiding order is: establish a dependable mobile editing experience, complete core editing operations, make file handling robust, add deeper recovery/workspace features, and then expand smart completion and appearance options.
+Version 0.1.2 is focused on durable session recovery. The guiding order after that is: complete core editing operations, make file handling robust, add deeper recovery/workspace features, and then expand smart completion and appearance options.
 
 ## Build locally
 
