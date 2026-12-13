@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 enum TextEncoding {
@@ -165,7 +166,7 @@ abstract final class TextFileCodec {
 
   static String _decodeUtf8(Uint8List bytes) {
     try {
-      return const Utf8Decoder(allowMalformed: false).convert(bytes);
+      return utf8.decode(bytes, allowMalformed: false);
     } on FormatException {
       throw const FormatException(
         'This file is not valid UTF-8. Choose Windows-1252 or ISO-8859-1 to open it.',
@@ -202,7 +203,7 @@ abstract final class TextFileCodec {
   }
 
   static Uint8List _encodeUtf8(String text, {required bool hasBom}) {
-    final encoded = const Utf8Encoder(allowMalformed: false).convert(text);
+    final encoded = utf8.encode(text);
     if (!hasBom) return Uint8List.fromList(encoded);
     return Uint8List.fromList([0xEF, 0xBB, 0xBF, ...encoded]);
   }
