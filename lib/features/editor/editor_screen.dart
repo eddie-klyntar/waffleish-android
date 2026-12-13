@@ -1444,7 +1444,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: interfaceValid ? draft.interfaceFontFamily : '',
+                      initialValue: interfaceValid ? draft.interfaceFontFamily : '',
                       isExpanded: true,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
@@ -1477,7 +1477,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: editorValid ? draft.editorFontFamily : 'monospace',
+                      initialValue: editorValid ? draft.editorFontFamily : 'monospace',
                       isExpanded: true,
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
@@ -1577,7 +1577,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     Row(
                       children: [
                         const Expanded(child: Text('Letter spacing')),
-                        Text('${draft.letterSpacing.toStringAsFixed(2)}'),
+                        Text(draft.letterSpacing.toStringAsFixed(2)),
                       ],
                     ),
                     Slider(
@@ -1779,7 +1779,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final appTheme = interfaceFamily.isEmpty
         ? baseTheme
         : baseTheme.copyWith(
-            fontFamily: interfaceFamily,
             textTheme: baseTheme.textTheme.apply(fontFamily: interfaceFamily),
           );
 
