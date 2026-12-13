@@ -40,7 +40,9 @@ class _AppearanceStudioState extends State<AppearanceStudio> {
   void _select(AppearanceSelection next) {
     if (next.themeName == _draft.themeName &&
         next.styleName == _draft.styleName &&
-        mapEquals(next.overrides, _draft.overrides)) return;
+        mapEquals(next.overrides, _draft.overrides)) {
+      return;
+    }
     setState(() {
       _draft = next;
       if (_historyIndex < _history.length - 1) {
@@ -504,7 +506,6 @@ class _StyleCard extends StatelessWidget {
     final radius = (l.hasFlag('hardline') || l.hasFlag('neo-brutalist') || l.hasFlag('brutalist-mono'))
         ? 0.0 : (double.tryParse(radiusMatch?.group(0) ?? '6') ?? 6).clamp(0, 20).toDouble();
     final hard = l.hasFlag('hardline') || l.hasFlag('neo-brutalist') || l.hasFlag('brutalist-mono');
-    final sideRail = l.showSidebar || l.pinnedRail || l.tabPlacement == 'left' || l.tabMode == 'vertical';
 
     return Material(
       color: Colors.transparent,
@@ -552,6 +553,7 @@ class _StyleCard extends StatelessWidget {
 
 class AppearanceStyleMiniature extends StatelessWidget {
   const AppearanceStyleMiniature({
+    super.key,
     required this.style, required this.background, required this.foreground,
     required this.accent, required this.edge, required this.radius,
   });

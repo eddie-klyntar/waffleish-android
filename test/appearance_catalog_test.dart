@@ -50,7 +50,7 @@ void main() {
   test('colour parser handles hex and rgba values', () {
     expect(parseAppearanceColor('#123456'), const Color(0xFF123456));
     expect(parseAppearanceColor('#abc'), const Color(0xFFAABBCC));
-    expect(parseAppearanceColor('rgba(10, 20, 30, 0.5)').alpha, 128);
+    expect((parseAppearanceColor('rgba(10, 20, 30, 0.5)').a * 255).round(), 128);
   });
 
   test('selected theme and style persist independently', () async {

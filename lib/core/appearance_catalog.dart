@@ -156,7 +156,9 @@ class AppearanceCatalog {
     if (themes.length != expectedThemeCount || styles.length != expectedStyleCount) {
       throw FormatException('Catalogue parity mismatch: ${themes.length} themes and ${styles.length} styles.');
     }
-    if (themes.any((theme) => theme.tokens.length != 55)) throw const FormatException('A theme is missing palette tokens.');
+    if (themes.any((theme) => theme.tokens.length != 55)) {
+      throw const FormatException('A theme is missing palette tokens.');
+    }
     final structural = styles.where((style) => !style.isExpressive).length;
     final expressive = styles.where((style) => style.isExpressive).length;
     if (structural != expectedStructuralStyleCount || expressive != expectedExpressiveStyleCount) {
@@ -209,7 +211,9 @@ class AppearanceSelectionStore {
   Future<AppearanceSelection> load(AppearanceCatalog catalog) async {
     try {
       final decoded = jsonDecode(await _file.readAsString());
-      if (decoded is! Map) throw const FormatException('Invalid appearance settings.');
+      if (decoded is! Map) {
+        throw const FormatException('Invalid appearance settings.');
+      }
       final saved = AppearanceSelection.fromJson(Map<String, dynamic>.from(decoded));
       return saved.copyWith(
         themeName: catalog.themes.any((item) => item.name == saved.themeName) ? saved.themeName : 'Obsidian',

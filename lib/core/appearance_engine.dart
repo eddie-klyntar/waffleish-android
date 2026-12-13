@@ -19,9 +19,13 @@ class ResolvedAppearance {
 
   double metric(String key, double fallback, {double min = 0, double max = 200}) {
     final raw = geometry[key];
-    if (raw == null || raw == 'none') return fallback;
+    if (raw == null || raw == 'none') {
+      return fallback;
+    }
     final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(raw);
-    if (match == null) return fallback;
+    if (match == null) {
+      return fallback;
+    }
     return double.tryParse(match.group(0)!)?.clamp(min, max).toDouble() ?? fallback;
   }
   Color color(String key, {Color? fallback}) =>
@@ -99,7 +103,9 @@ class AppearanceEngine {
     final style = catalog.styleNamed(selection.styleName);
     // Desktop precedence: theme palette -> style geometry -> expressive palette -> user overrides.
     final palette = <String, String>{...theme.tokens};
-    if (style.isExpressive) palette.addAll(style.paletteTokens);
+    if (style.isExpressive) {
+      palette.addAll(style.paletteTokens);
+    }
     palette.addAll(selection.overrides);
     return ResolvedAppearance(theme: theme, style: style, palette: Map.unmodifiable(palette),
       geometry: Map.unmodifiable(style.tokens),
@@ -113,7 +119,9 @@ class AppearanceScope extends InheritedWidget {
   final ResolvedAppearance appearance;
   static ResolvedAppearance of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppearanceScope>();
-    if (scope == null) throw FlutterError('AppearanceScope is missing above this widget.');
+    if (scope == null) {
+      throw FlutterError('AppearanceScope is missing above this widget.');
+    }
     return scope.appearance;
   }
   @override
@@ -126,17 +134,27 @@ class AppearanceScope extends InheritedWidget {
 
 Color parseAppearanceColor(String value, {Color fallback = const Color(0xFF000000)}) {
   final input = value.trim();
-  if (input.isEmpty || input == 'none') return fallback;
-  if (input == 'transparent') return Colors.transparent;
+  if (input.isEmpty || input == 'none') {
+    return fallback;
+  }
+  if (input == 'transparent') {
+    return Colors.transparent;
+  }
   final hex = RegExp(r'^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$').firstMatch(input);
   if (hex != null) {
     var digits = hex.group(1)!;
-    if (digits.length == 3) digits = digits.split('').map((digit) => '$digit$digit').join();
-    if (digits.length == 6) digits = 'FF$digits';
+    if (digits.length == 3) {
+      digits = digits.split('').map((digit) => '$digit$digit').join();
+    }
+    if (digits.length == 6) {
+      digits = 'FF$digits';
+    }
     return Color(int.parse(digits, radix: 16));
   }
   final match = RegExp(r'^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)$').firstMatch(input);
-  if (match == null) return fallback;
+  if (match == null) {
+    return fallback;
+  }
   return Color.fromRGBO(
     int.parse(match.group(1)!).clamp(0, 255).toInt(),
     int.parse(match.group(2)!).clamp(0, 255).toInt(),
@@ -166,13 +184,23 @@ class AppearanceSurface extends StatelessWidget {
     final cutPaper = flags.hasFlag('cut-paper');
     final corner = hard ? 0.0 : (radius > 0 ? radius : a.metric('--radius-md', 8, min: 0, max: 28));
     final shadows = <BoxShadow>[];
-    if (elevated && !flags.hasFlag('borderless')) shadows.add(BoxShadow(
-      color: Colors.black.withValues(alpha: a.isDark ? .20 : .10),
-      blurRadius: cutPaper ? 0 : (clay ? 18 : 10),
-      offset: cutPaper || hard ? const Offset(4, 4) : const Offset(0, 3)));
-    if (a.isNeon) shadows.add(BoxShadow(color: accent.withValues(alpha: .34), blurRadius: 16, spreadRadius: 1));
-    if (clay) shadows.add(BoxShadow(color: Colors.white.withValues(alpha: a.isDark ? .035 : .72),
-      blurRadius: 8, offset: const Offset(-3, -3)));
+    if (elevated && !flags.hasFlag('borderless')) {
+      shadows.add(BoxShadow(
+        color: Colors.black.withValues(alpha: a.isDark ? .20 : .10),
+        blurRadius: cutPaper ? 0 : (clay ? 18 : 10),
+        offset: cutPaper || hard ? const Offset(4, 4) : const Offset(0, 3),
+      ));
+    }
+    if (a.isNeon) {
+      shadows.add(BoxShadow(color: accent.withValues(alpha: .34), blurRadius: 16, spreadRadius: 1));
+    }
+    if (clay) {
+      shadows.add(BoxShadow(
+        color: Colors.white.withValues(alpha: a.isDark ? .035 : .72),
+        blurRadius: 8,
+        offset: const Offset(-3, -3),
+      ));
+    }
     final decoration = BoxDecoration(
       color: background,
       gradient: skeuo ? LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,

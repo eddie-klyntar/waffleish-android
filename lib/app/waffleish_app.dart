@@ -21,7 +21,8 @@ class _WaffleishAppState extends State<WaffleishApp> {
   Widget build(BuildContext context) => FutureBuilder<AppearanceCatalog>(
     future: _catalogFuture,
     builder: (context, snapshot) {
-      if (snapshot.hasError) return MaterialApp(
+      if (snapshot.hasError) {
+        return MaterialApp(
         title: 'Waffleish', debugShowCheckedModeBanner: false,
         home: Scaffold(body: Center(child: Padding(
           padding: const EdgeInsets.all(24),
@@ -33,11 +34,14 @@ class _WaffleishAppState extends State<WaffleishApp> {
             Text('${snapshot.error}', textAlign: TextAlign.center),
           ]),
         ))));
+      }
       final catalog = snapshot.data;
-      if (catalog == null) return MaterialApp(
+      if (catalog == null) {
+        return MaterialApp(
         title: 'Waffleish', debugShowCheckedModeBanner: false,
         theme: ThemeData.dark(useMaterial3: true),
         home: const Scaffold(body: Center(child: CircularProgressIndicator())));
+      }
       final resolved = AppearanceEngine.resolve(catalog, _selection);
       return AppearanceScope(
         appearance: resolved,
