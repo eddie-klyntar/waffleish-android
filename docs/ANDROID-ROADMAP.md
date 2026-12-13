@@ -20,41 +20,36 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ### 0.1.1 — Identity and first-device polish
 
-**Focus:** replace the stock Flutter launcher identity and make the first daily-use build feel finished.
+**Status:** implemented.
 
 - Custom Waffleish launcher icon: legacy launcher image, Android adaptive icon, and Android 13+ monochrome themed icon.
-- Validate title/action spacing, status and navigation bar insets, editor padding, cursor visibility and bottom statistics around the on-screen keyboard.
-- Tune touch targets and overflow-menu placement for narrow screens.
-- Persist the user's basic editor preferences (font size, smart suggestions, delimiter pairing).
-- Add clearer feedback for empty documents, file-picker cancellation and file-operation errors.
-
-**Completion gate:** CI generates all launcher resources; formatting, analysis and tests pass; install a fresh build on a Samsung device and confirm the icon, keyboard, navigation insets and basic writing flow.
+- Initial layout, system inset and editor typography polish.
+- Basic settings for suggestions, delimiter pairing and editor text size.
 
 ### 0.1.2 — Durable session persistence
 
-**Focus:** restore the complete writing session after the app is removed from recents, backgrounded, or its process is reclaimed.
+**Status:** implemented; force-stop/relaunch behaviour verified by the user on a real device.
 
 - Checkpoint all open documents, including unsaved notes and the in-memory contents of opened files, to app-private storage while typing.
 - Restore document contents, names, order, saved/dirty state, source URI metadata and the active document on relaunch.
-- Use short debounced checkpoints after typing pauses and a one-second maximum checkpoint interval during continuous typing; lifecycle callbacks provide an extra flush, not the only persistence mechanism.
+- Use short debounced checkpoints after typing pauses and a one-second maximum checkpoint interval during continuous typing.
 - Serialize writes so older snapshots cannot overwrite newer edits.
-- Commit snapshots through a flushed temporary file and atomic rename; attempt the pending snapshot if the committed snapshot is damaged.
-- Keep drafts local and independent from the external file provider, so recovery does not depend on the original document URI remaining available.
-
-**Completion gate:** automated tests cover multi-document restore, unsaved drafts, opened-file content, active-document selection, queued writes and damaged-snapshot recovery; real-device testing must include swipe-away from recents, force-stop/relaunch, and ordinary app switching.
+- Commit snapshots through a flushed temporary file and atomic rename; recover the newest valid snapshot if termination happens during a write.
+- Keep drafts local and independent from the external file provider.
 
 ### 0.2.0 — Editing essentials
 
-**Focus:** make the text-editing core dependable before expanding the workspace.
+**Status:** implemented in source; automated regression suite added.
 
-- Undo and redo with predictable behaviour across typing, pairing and suggestion insertion.
-- Find and Replace, including next/previous match, replace-one and replace-all.
-- Reliable selection, cursor movement and selection wrapping for paired delimiters.
-- Skip an existing closing delimiter instead of inserting a duplicate.
-- Select All, Cut, Copy, Paste and useful editor actions in a compact mobile-friendly menu.
-- Add tests for selection boundaries, Unicode text, multiline edits and undo grouping.
+- Bounded, per-document undo and redo history, with word-level typing coalescing, repeated-backspace grouping, explicit command boundaries and redo-branch invalidation.
+- Undo/redo restores both text and selection. Returning to a document's saved baseline clears its Modified state.
+- Find next / previous, replace one and replace all, with case-insensitive search by default.
+- Selection wrapping for brackets and quotes; skip an already-present closing delimiter rather than duplicating it.
+- Select All, Cut, Copy and Paste actions in the editor menu.
+- Hardware-keyboard shortcuts: Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+F and Ctrl+H.
+- Unit and widget tests cover history grouping, redo branching, bounded history, Unicode replacement, selection wrapping, closer skipping, undo/redo and replace-all undo.
 
-**Completion gate:** editing operations work with both the soft keyboard and a hardware keyboard; tests cover cursor/selection and undo history edge cases.
+**Completion gate:** CI formatting, analysis, unit and widget tests, plus a release build. Final keyboard/IME behaviour should also be checked on the target Samsung device.
 
 ### 0.3.0 — File handling and format fidelity
 
@@ -88,7 +83,7 @@ The Android version follows the desktop product's capabilities, but its navigati
 - Suggestions for recurring words, identifiers and declarations from the active document.
 - Markup tag and CSS class suggestions when editing relevant plain-text files.
 - Automatic closing markup tags as an optional setting.
-- Selection wrapping, closer skipping and better cursor-aware suggestion refresh.
+- Better cursor-aware suggestion refresh.
 - Keep suggestions lightweight, dismissible and respectful of the mobile keyboard.
 
 **Completion gate:** suggestions never leak across documents, never alter text without an explicit user action, and remain responsive in large documents.
@@ -135,4 +130,4 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ## Current baseline
 
-The 0.1.2 Android implementation includes the editor shell, multiple documents, system file picking/export, frequent app-private session checkpoints with multi-document recovery, basic Find Next, document-local word suggestions, delimiter pairing and text-size control. See the feature matrix in the [README](../README.md) and the [porting baseline](PORTING-BASELINE.md).
+The 0.2.0 Android implementation includes the editor shell, multiple documents, system file picking/export, durable app-private session recovery, per-document undo/redo, Find & Replace, clipboard actions, selection-aware delimiter pairing, document-local word suggestions and text-size control.

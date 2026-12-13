@@ -30,11 +30,8 @@ void main() {
     }
   });
 
-  testWidgets('renders the Waffleish editor after session restore', (tester) async {
+  Future<void> pumpReadyEditor(WidgetTester tester) async {
     await tester.pumpWidget(const WaffleishApp());
-
-    // Session restoration uses dart:io. Wait in real time (not the
-    // widget test's fake-async clock) until both snapshot candidates are checked.
     for (var attempt = 0;
         attempt < 20 && find.text('waffleish').evaluate().isEmpty;
         attempt++) {
@@ -43,8 +40,69 @@ void main() {
       });
       await tester.pump();
     }
-
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
+  }
+
+  Future<void> openOverflow(WidgetTester tester) async {
+    await tester.tap(find.byType(PopupMenuButton).first);
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('renders the Waffleish editor after session restore', (tester) async {
+    await pumpReadyEditor(tester);
+  });
+
+  testWidgets('undo and redo restore the active document text', (tester) async {
+    await pumpReadyEditor(tester);
+
+    final editorFinder = find.byType(TextField).first;
+    await tester.tap(editorFinder);
+    await tester.enterText(editorFinder, 'hello world');
+    await tester.pump();
+
+    final controller = tester.widget<TextField>(editorFinder).controller!;
+    expect(controller.text, 'hello world');
+
+    await openOverflow(tester);
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.tap(find.text('Undo').first);
+    await tester.pump();
+    expect(controller.text, '');
+
+    await openOverflow(tester);
+    expect(find.text('Redo'), findsOneWidget);
+    await tester.tap(find.text('Redo').first);
+    await tester.pump();
+    expect(controller.text, 'hello world');
+  });
+
+  testWidgets('find and replace all is one undoable editing operation', (tester) async {
+    await pumpReadyEditor(tester);
+
+    final editorFinder = find.byType(TextField).first;
+    await tester.tap(editorFinder);
+    await tester.enterText(editorFinder, 'hello hello');
+    await tester.pump();
+    final controller = tester.widget<TextField>(editorFinder).controller!;
+
+    await openOverflow(tester);
+    await tester.tap(find.text('Find & Replace').first);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(1), 'hello');
+    await tester.enterText(fields.at(2), 'bye');
+    await tester.pump();
+    await tester.tap(find.text('Replace all'));
+    await tester.pump();
+    expect(controller.text, 'bye bye');
+
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    await openOverflow(tester);
+    await tester.tap(find.text('Undo').first);
+    await tester.pump();
+    expect(controller.text, 'hello hello');
   });
 }

@@ -4,13 +4,17 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show CallbackShortcuts, SingleActivator;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/editor_document.dart';
+import '../../core/editor_history.dart';
 import '../../core/pairing_text_input_formatter.dart';
 import '../../core/session_store.dart';
 import '../../core/smart_completion.dart';
+import '../../core/text_search.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key});
@@ -23,6 +27,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   final _editor = TextEditingController();
   final _focus = FocusNode();
   final _documents = <EditorDocument>[];
+  final _histories = <String, EditorHistory>{};
+  final _savedContents = <String, String>{};
   Timer? _autosave;
   Timer? _autosaveMaxWait;
   SessionStore? _sessionStore;
@@ -39,12 +45,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _editor.addListener(_handleEditorControllerChange);
     _restoreSession();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _editor.removeListener(_handleEditorControllerChange);
     _cancelScheduledPersistence();
     unawaited(_persistSession());
     _editor.dispose();
@@ -68,6 +76,42 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         content: '',
       );
 
+  EditorHistory _historyFor(EditorDocument document) =>
+      _histories.putIfAbsent(document.id, () {
+        final history = EditorHistory();
+        history.reset(TextEditingValue(
+          text: document.content,
+          selection: TextSelection.collapsed(offset: document.content.length),
+        ));
+        return history;
+      });
+
+  void _handleEditorControllerChange() {
+    if (_loading) {
+      return;
+    }
+    final document = _active;
+    if (document != null && _editor.text == document.content) {
+      _historyFor(document).updateSelection(_editor.selection);
+    }
+  }
+
+  void _resetDocumentHistories() {
+    _histories.clear();
+    _savedContents.clear();
+    for (final document in _documents) {
+      _historyFor(document);
+      if (!document.isDirty) {
+        _savedContents[document.id] = document.content;
+      }
+    }
+  }
+
+  bool _isDirtyAfterEdit(EditorDocument document, String content) {
+    final savedContent = _savedContents[document.id];
+    return savedContent == null ? true : savedContent != content;
+  }
+
   Future<void> _restoreSession() async {
     try {
       final directory = await getApplicationSupportDirectory();
@@ -85,9 +129,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
 
     if (_documents.isEmpty) {
-      _documents.add(_blankDocument());
+      final blank = _blankDocument();
+      _documents.add(blank);
     }
-    _editor.text = _active!.content;
+    _resetDocumentHistories();
+    _editor.value = _historyFor(_active!).currentValue!;
     if (mounted) {
       setState(() => _loading = false);
       // Persist even a newly-created blank session, so the session file is
@@ -148,38 +194,116 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     if (_documents.isEmpty) {
       return;
     }
-    _documents[_activeIndex] = _documents[_activeIndex].copyWith(
-      content: value,
-      isDirty: true,
-    );
-    final cursor = _editor.selection.isValid ? _editor.selection.baseOffset : value.length;
-    final prefix = SmartCompletion.prefixBeforeCursor(value, cursor) ?? '';
+    final document = _documents[_activeIndex];
+    _historyFor(document).record(_editor.value);
     setState(() {
-      _suggestions = _smartSuggestions
-          ? SmartCompletion.suggestions(value, prefix)
-          : const [];
+      _documents[_activeIndex] = document.copyWith(
+        content: value,
+        isDirty: _isDirtyAfterEdit(document, value),
+      );
+      _refreshSuggestions(value, _editor.selection);
     });
     _schedulePersistence();
+  }
+
+  void _refreshSuggestions(String value, TextSelection selection) {
+    final cursor = selection.isValid ? selection.baseOffset : value.length;
+    final prefix = SmartCompletion.prefixBeforeCursor(value, cursor) ?? '';
+    _suggestions = _smartSuggestions
+        ? SmartCompletion.suggestions(value, prefix)
+        : const [];
+  }
+
+  void _applyProgrammaticEdit(
+    TextEditingValue value, {
+    bool forceNewGroup = true,
+  }) {
+    final document = _active;
+    if (document == null) {
+      return;
+    }
+
+    _historyFor(document).record(value, forceNewGroup: forceNewGroup);
+    setState(() {
+      _documents[_activeIndex] = document.copyWith(
+        content: value.text,
+        isDirty: _isDirtyAfterEdit(document, value.text),
+      );
+      _editor.value = value;
+      _refreshSuggestions(value.text, value.selection);
+    });
+    _schedulePersistence();
+  }
+
+  void _applyHistoryValue(TextEditingValue value) {
+    final document = _active;
+    if (document == null) {
+      return;
+    }
+
+    setState(() {
+      _documents[_activeIndex] = document.copyWith(
+        content: value.text,
+        isDirty: _isDirtyAfterEdit(document, value.text),
+      );
+      _editor.value = value;
+      _refreshSuggestions(value.text, value.selection);
+    });
+    _schedulePersistence();
+  }
+
+  void _undo() {
+    final document = _active;
+    if (document == null) {
+      return;
+    }
+    final value = _historyFor(document).undo();
+    if (value != null) {
+      _applyHistoryValue(value);
+    }
+  }
+
+  void _redo() {
+    final document = _active;
+    if (document == null) {
+      return;
+    }
+    final value = _historyFor(document).redo();
+    if (value != null) {
+      _applyHistoryValue(value);
+    }
   }
 
   void _activate(int index) {
     if (index < 0 || index >= _documents.length) {
       return;
     }
+    final current = _active;
+    if (current != null) {
+      _historyFor(current).updateSelection(_editor.selection);
+    }
+    final next = _documents[index];
+    final nextValue = _historyFor(next).currentValue ??
+        TextEditingValue(
+          text: next.content,
+          selection: TextSelection.collapsed(offset: next.content.length),
+        );
     setState(() {
       _activeIndex = index;
-      _editor.text = _documents[index].content;
-      _editor.selection = TextSelection.collapsed(offset: _editor.text.length);
+      _editor.value = nextValue;
       _suggestions = const [];
     });
     unawaited(_persistSession());
   }
 
   void _newDocument() {
+    final document = _blankDocument();
+    _savedContents[document.id] = '';
+    final value = _historyFor(document).currentValue!;
     setState(() {
-      _documents.add(_blankDocument());
+      _documents.add(document);
       _activeIndex = _documents.length - 1;
-      _editor.clear();
+      _editor.value = value;
       _suggestions = const [];
     });
     _focus.requestFocus();
@@ -208,14 +332,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           _activate(found);
           continue;
         }
+        final document = EditorDocument(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          name: file.name,
+          content: content,
+        );
+        _savedContents[document.id] = content;
+        final value = _historyFor(document).currentValue!;
         setState(() {
-          _documents.add(EditorDocument(
-            id: DateTime.now().microsecondsSinceEpoch.toString(),
-            name: file.name,
-            content: content,
-          ));
+          _documents.add(document);
           _activeIndex = _documents.length - 1;
-          _editor.text = content;
+          _editor.value = value;
           _suggestions = const [];
         });
       }
@@ -257,6 +384,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           uri: location.toString(),
           isDirty: false,
         );
+        _savedContents[document.id] = document.content;
       });
       unawaited(_persistSession());
       _message('Saved $savedName');
@@ -267,15 +395,16 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   void _insertSuggestion(String suggestion) {
     final value = _editor.value;
-    final cursor = value.selection.isValid ? value.selection.baseOffset : value.text.length;
+    final cursor = value.selection.isValid
+        ? value.selection.baseOffset
+        : value.text.length;
     final prefix = SmartCompletion.prefixBeforeCursor(value.text, cursor) ?? '';
     final start = cursor - prefix.length;
     final text = value.text.replaceRange(start, cursor, suggestion);
-    _editor.value = TextEditingValue(
+    _applyProgrammaticEdit(TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: start + suggestion.length),
-    );
-    _onTextChanged(text);
+    ));
     _focus.requestFocus();
   }
 
@@ -297,10 +426,16 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         return;
       }
     }
+    final removed = _documents[index];
+    _histories.remove(removed.id);
+    _savedContents.remove(removed.id);
     setState(() {
       _documents.removeAt(index);
       if (_documents.isEmpty) {
-        _documents.add(_blankDocument());
+        final blank = _blankDocument();
+        _documents.add(blank);
+        _savedContents[blank.id] = '';
+        _historyFor(blank);
       }
       if (index < _activeIndex) {
         _activeIndex--;
@@ -309,55 +444,199 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _activeIndex = _documents.length - 1;
       }
       _activeIndex = math.max(0, _activeIndex);
-      _editor.text = _documents[_activeIndex].content;
+      _editor.value = _historyFor(_documents[_activeIndex]).currentValue!;
       _suggestions = const [];
     });
     unawaited(_persistSession());
   }
 
-  void _findNext(String query) {
+  void _findMatch(String query, {bool backwards = false}) {
     if (query.isEmpty) {
       return;
     }
     final text = _editor.text;
-    final start = _editor.selection.isValid ? _editor.selection.end : 0;
-    var index = text.toLowerCase().indexOf(query.toLowerCase(), start);
-    if (index < 0) {
-      index = text.toLowerCase().indexOf(query.toLowerCase());
-    }
-    if (index < 0) {
+    final selection = _editor.selection;
+    final offset = backwards
+        ? (selection.isValid ? selection.start : text.length)
+        : (selection.isValid ? selection.end : 0);
+    final index = backwards
+        ? TextSearch.findPrevious(
+            text,
+            query,
+            beforeOffset: offset,
+          )
+        : TextSearch.findNext(
+            text,
+            query,
+            fromOffset: offset,
+          );
+    if (index == null) {
       _message('No matches found');
       return;
     }
-    _editor.selection = TextSelection(baseOffset: index, extentOffset: index + query.length);
-    _focus.requestFocus();
+    _editor.selection = TextSelection(
+      baseOffset: index,
+      extentOffset: index + query.length,
+    );
   }
 
-  Future<void> _showFind() async {
+  void _replaceOne(String query, String replacement) {
+    if (query.isEmpty) {
+      return;
+    }
+
+    final value = _editor.value;
+    final selection = value.selection;
+    int? matchStart;
+    if (selection.isValid &&
+        !selection.isCollapsed &&
+        selection.end - selection.start == query.length &&
+        value.text
+                .substring(selection.start, selection.end)
+                .toLowerCase() ==
+            query.toLowerCase()) {
+      matchStart = selection.start;
+    } else {
+      matchStart = TextSearch.findNext(
+        value.text,
+        query,
+        fromOffset: selection.isValid ? selection.end : 0,
+      );
+    }
+
+    if (matchStart == null) {
+      _message('No matches found');
+      return;
+    }
+
+    final end = matchStart + query.length;
+    final text = value.text.replaceRange(matchStart, end, replacement);
+    _applyProgrammaticEdit(TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: matchStart + replacement.length),
+    ));
+  }
+
+  int _replaceAll(String query, String replacement) {
+    final result = TextSearch.replaceAll(_editor.text, query, replacement);
+    if (result.replacements == 0) {
+      _message('No matches found');
+      return 0;
+    }
+
+    _applyProgrammaticEdit(TextEditingValue(
+      text: result.text,
+      selection: TextSelection.collapsed(offset: result.text.length),
+    ));
+    _message('Replaced ${result.replacements} occurrences');
+    return result.replacements;
+  }
+
+  Future<void> _showFindReplace() async {
     final query = TextEditingController();
+    final replacement = TextEditingController();
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Find in document'),
-        content: TextField(
-          controller: query,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Search text'),
-          onSubmitted: (value) => _findNext(value),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              _findNext(query.text);
-              Navigator.pop(context);
-            },
-            child: const Text('Find next'),
-          ),
-        ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          final matches = TextSearch.findAll(_editor.text, query.text).length;
+          return AlertDialog(
+            title: const Text('Find & Replace'),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 380,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: query,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Find',
+                        hintText: 'Text to find',
+                      ),
+                      onChanged: (_) => refresh(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: replacement,
+                      decoration: const InputDecoration(
+                        labelText: 'Replace with',
+                        hintText: 'Replacement text',
+                      ),
+                      onChanged: (_) => refresh(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '$matches matches',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      alignment: WrapAlignment.start,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        TextButton(
+                          onPressed: query.text.isEmpty
+                              ? null
+                              : () {
+                                  _findMatch(query.text, backwards: true);
+                                  refresh(() {});
+                                },
+                          child: const Text('Previous'),
+                        ),
+                        TextButton(
+                          onPressed: query.text.isEmpty
+                              ? null
+                              : () {
+                                  _findMatch(query.text);
+                                  refresh(() {});
+                                },
+                          child: const Text('Next'),
+                        ),
+                        TextButton(
+                          onPressed: query.text.isEmpty
+                              ? null
+                              : () {
+                                  _replaceOne(query.text, replacement.text);
+                                  refresh(() {});
+                                },
+                          child: const Text('Replace'),
+                        ),
+                        FilledButton(
+                          onPressed: query.text.isEmpty
+                              ? null
+                              : () {
+                                  _replaceAll(query.text, replacement.text);
+                                  refresh(() {});
+                                },
+                          child: const Text('Replace all'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
       ),
     );
     query.dispose();
+    replacement.dispose();
+    if (mounted) {
+      _focus.requestFocus();
+    }
   }
 
   void _message(String text) {
@@ -367,6 +646,70 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+  }
+
+  void _selectAll() {
+    _editor.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _editor.text.length,
+    );
+  }
+
+  Future<void> _copySelection() async {
+    final value = _editor.value;
+    final selection = value.selection;
+    if (!selection.isValid || selection.isCollapsed) {
+      _message('Select text to copy');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(
+      text: value.text.substring(selection.start, selection.end),
+    ));
+    if (mounted) {
+      _message('Copied');
+    }
+  }
+
+  Future<void> _cutSelection() async {
+    final value = _editor.value;
+    final selection = value.selection;
+    if (!selection.isValid || selection.isCollapsed) {
+      _message('Select text to cut');
+      return;
+    }
+    final selectedText = value.text.substring(selection.start, selection.end);
+    await Clipboard.setData(ClipboardData(text: selectedText));
+    if (!mounted || _editor.value != value) {
+      return;
+    }
+    final text = value.text.replaceRange(selection.start, selection.end, '');
+    _applyProgrammaticEdit(TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: selection.start),
+    ));
+  }
+
+  Future<void> _paste() async {
+    final clipboard = await Clipboard.getData('text/plain');
+    if (!mounted || clipboard?.text == null) {
+      return;
+    }
+    final value = _editor.value;
+    final selection = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    final pastedText = clipboard!.text!;
+    final text = value.text.replaceRange(
+      selection.start,
+      selection.end,
+      pastedText,
+    );
+    _applyProgrammaticEdit(TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: selection.start + pastedText.length,
+      ),
+    ));
   }
 
   Future<void> _showSettings() async {
@@ -450,16 +793,119 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           PopupMenuButton<String>(
             onSelected: (value) {
               switch (value) {
-                case 'find': _showFind(); break;
-                case 'settings': _showSettings(); break;
-                case 'close': _closeDocument(_activeIndex); break;
+                case 'undo':
+                  _undo();
+                  break;
+                case 'redo':
+                  _redo();
+                  break;
+                case 'selectAll':
+                  _selectAll();
+                  break;
+                case 'cut':
+                  unawaited(_cutSelection());
+                  break;
+                case 'copy':
+                  unawaited(_copySelection());
+                  break;
+                case 'paste':
+                  unawaited(_paste());
+                  break;
+                case 'findReplace':
+                  unawaited(_showFindReplace());
+                  break;
+                case 'settings':
+                  _showSettings();
+                  break;
+                case 'close':
+                  _closeDocument(_activeIndex);
+                  break;
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'find', child: ListTile(leading: Icon(Icons.search), title: Text('Find'), contentPadding: EdgeInsets.zero)),
-              PopupMenuItem(value: 'settings', child: ListTile(leading: Icon(Icons.tune), title: Text('Minimal settings'), contentPadding: EdgeInsets.zero)),
-              PopupMenuItem(value: 'close', child: ListTile(leading: Icon(Icons.close), title: Text('Close document'), contentPadding: EdgeInsets.zero)),
-            ],
+            itemBuilder: (context) {
+              final history = _historyFor(document);
+              return [
+                PopupMenuItem(
+                  value: 'undo',
+                  enabled: history.canUndo,
+                  child: const ListTile(
+                    leading: Icon(Icons.undo),
+                    title: Text('Undo'),
+                    trailing: Text('Ctrl+Z'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'redo',
+                  enabled: history.canRedo,
+                  child: const ListTile(
+                    leading: Icon(Icons.redo),
+                    title: Text('Redo'),
+                    trailing: Text('Ctrl+Y'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'selectAll',
+                  child: ListTile(
+                    leading: Icon(Icons.select_all),
+                    title: Text('Select all'),
+                    trailing: Text('Ctrl+A'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'cut',
+                  child: ListTile(
+                    leading: Icon(Icons.content_cut),
+                    title: Text('Cut'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'copy',
+                  child: ListTile(
+                    leading: Icon(Icons.copy),
+                    title: Text('Copy'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'paste',
+                  child: ListTile(
+                    leading: Icon(Icons.content_paste),
+                    title: Text('Paste'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'findReplace',
+                  child: ListTile(
+                    leading: Icon(Icons.find_replace),
+                    title: Text('Find & Replace'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'settings',
+                  child: ListTile(
+                    leading: Icon(Icons.tune),
+                    title: Text('Minimal settings'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'close',
+                  child: ListTile(
+                    leading: Icon(Icons.close),
+                    title: Text('Close document'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ];
+            },
           ),
           const SizedBox(width: 4),
         ],
@@ -470,29 +916,57 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: TextField(
-              controller: _editor,
-              focusNode: _focus,
-              expands: true,
-              minLines: null,
-              maxLines: null,
-              keyboardType: TextInputType.multiline,
-              textAlignVertical: TextAlignVertical.top,
-              inputFormatters: [PairingTextInputFormatter(enabled: _pairDelimiters)],
-              autocorrect: false,
-              enableSuggestions: false,
-              smartDashesType: SmartDashesType.disabled,
-              smartQuotesType: SmartQuotesType.disabled,
-              onChanged: _onTextChanged,
-              style: TextStyle(fontFamily: 'monospace', fontSize: _fontSize, height: 1.55,
-                  color: const Color(0xFFE8E5EF)),
-              decoration: InputDecoration(
-                hintText: 'Start writing…',
-                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.25)),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _undo,
+                const SingleActivator(
+                  LogicalKeyboardKey.keyZ,
+                  control: true,
+                  shift: true,
+                ): _redo,
+                const SingleActivator(LogicalKeyboardKey.keyY, control: true): _redo,
+                const SingleActivator(LogicalKeyboardKey.keyA, control: true): _selectAll,
+                const SingleActivator(LogicalKeyboardKey.keyX, control: true):
+                    () => unawaited(_cutSelection()),
+                const SingleActivator(LogicalKeyboardKey.keyC, control: true):
+                    () => unawaited(_copySelection()),
+                const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+                    () => unawaited(_paste()),
+                const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+                    () => unawaited(_showFindReplace()),
+                const SingleActivator(LogicalKeyboardKey.keyH, control: true):
+                    () => unawaited(_showFindReplace()),
+              },
+              child: TextField(
+                controller: _editor,
+                focusNode: _focus,
+                expands: true,
+                minLines: null,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                textAlignVertical: TextAlignVertical.top,
+                inputFormatters: [
+                  PairingTextInputFormatter(enabled: _pairDelimiters),
+                ],
+                autocorrect: false,
+                enableSuggestions: false,
+                smartDashesType: SmartDashesType.disabled,
+                smartQuotesType: SmartQuotesType.disabled,
+                onChanged: _onTextChanged,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: _fontSize,
+                  height: 1.55,
+                  color: const Color(0xFFE8E5EF),
+                ),
+                decoration: InputDecoration(
+                  hintText: 'Start writing…',
+                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.25)),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
+                ),
               ),
             ),
           ),

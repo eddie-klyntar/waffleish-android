@@ -2,7 +2,7 @@
 
 A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The desktop Wails v2 / Go application remains a separate product; this repository is an Android-focused implementation of its plain-text editing philosophy and Minimal Mode direction.
 
-> **Development status:** the first Android build has been installed and exercised on a real device. The initial editor shell, document switching, Android file picking/export, local session restoration, basic Find, document-local suggestions, and bracket/quote pairing are implemented. The Android edition is still a staged port, not feature-parity with desktop.
+> **Development status:** version 0.2.0 adds per-document undo/redo, Find & Replace, selection-aware delimiter pairing, skip-over of existing closers, clipboard editing actions and hardware-keyboard shortcuts. Durable multi-document session recovery from 0.1.2 remains in place. The Android edition is still a staged port, not feature-parity with desktop.
 
 ## Current implementation
 
@@ -11,9 +11,12 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Create, open and export text documents through Android's system document picker (Storage Access Framework via file_picker).
 - Frequent session checkpoints to app-private storage; all open documents, including unsaved notes and opened-file contents, are restored from the latest completed checkpoint after process termination or relaunch.
 - Serialized, atomic snapshot writes with a recoverable temporary snapshot to reduce corruption and stale-write risks.
-- Basic case-insensitive Find / Find Next.
+- Per-document undo/redo history, bounded to 400 snapshots per document, with word-level typing grouping, repeated-backspace grouping and atomic command boundaries.
+- Find next/previous, replace one and replace all; search is case-insensitive by default.
+- Select All, Cut, Copy and Paste actions in the editor overflow menu.
+- Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+F and Ctrl+H shortcuts for hardware keyboards.
+- Delimiter pairing supports wrapping selected text and skipping an existing closing bracket or quote.
 - Document-local word suggestions, ranked by frequency.
-- Optional automatic pairing for brackets, braces, quotation marks and backticks.
 - Editor text-size control and live line, word and character statistics.
 - GitHub Actions builds universal APK, ABI-split APKs, and an Android App Bundle.
 
@@ -27,11 +30,11 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 | Multiple documents | Tabs and session state | Mobile document strip |
 | Open / Save / Save As | Native desktop dialogs and backend | System document picker; export flow |
 | Smart completion | Active-document identifiers, words, declarations, markup tags and CSS classes | Basic document-local word suggestions |
-| Bracket and quote pairing | Optional, including selection wrapping and closer skipping | Basic pairing implemented |
-| Markup closing tags | Optional, markup-aware | Planned |
-| Find / Replace | Find support | Find Next implemented; Replace planned |
-| Undo / Redo | Native editor history | Planned |
-| Autosave / recovery | Autosave, snapshots and recovery history | App-private session snapshot; recovery history planned |
+| Bracket and quote pairing | Optional, including selection wrapping and closer skipping | Pairing, selection wrapping and closer skipping implemented |
+| Find / Replace | Find support | Find next/previous, replace one/all implemented |
+| Undo / Redo | Native editor history | Bounded per-document history implemented |
+| Clipboard actions | Native editor actions | Select All, Cut, Copy, Paste implemented |
+| Autosave / recovery | Autosave, snapshots and recovery history | Frequent app-private session checkpoints; recovery history planned |
 | Encoding and line endings | UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252, ISO-8859-1; CRLF/LF/CR | UTF-8 initial implementation; extended support planned |
 | Themes and styles | 100 colour themes and 162 interface styles in the supplied desktop status | Mobile theme system planned |
 | Typography | Detailed per-target typography settings | Basic editor size control |
@@ -40,7 +43,7 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 
 The staged update plan, priorities, dependencies and completion gates live in [docs/ANDROID-ROADMAP.md](docs/ANDROID-ROADMAP.md).
 
-Version 0.1.2 is focused on durable session recovery. The guiding order after that is: complete core editing operations, make file handling robust, add deeper recovery/workspace features, and then expand smart completion and appearance options.
+Version 0.2.0 focuses on editing essentials. The next milestone is file handling and format fidelity: proper Save vs Save As, safe overwrite, encoding support and line-ending preservation.
 
 ## Build locally
 
