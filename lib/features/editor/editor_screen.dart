@@ -260,7 +260,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final text = _editor.text;
     final start = _editor.selection.isValid ? _editor.selection.end : 0;
     var index = text.toLowerCase().indexOf(query.toLowerCase(), start);
-    if (index < 0) index = text.toLowerCase().indexOf(query.toLowerCase());
+    if (index < 0) {
+      index = text.toLowerCase().indexOf(query.toLowerCase());
+    }
     if (index < 0) {
       _message('No matches found');
       return;
@@ -361,7 +363,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final text = _editor.text;
     final lines = text.isEmpty ? 1 : '\n'.allMatches(text).length + 1;
     final words = text.trim().isEmpty ? 0 : RegExp(r'\s+').allMatches(text.trim()).length + 1;
@@ -440,7 +444,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           scrollDirection: Axis.horizontal,
           itemCount: _documents.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             final doc = _documents[index];
             final selected = index == _activeIndex;
@@ -473,7 +477,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           padding: const EdgeInsets.symmetric(horizontal: 14),
           scrollDirection: Axis.horizontal,
           itemCount: _suggestions.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) => ActionChip(
             label: Text(_suggestions[index], style: const TextStyle(fontSize: 12)),
             visualDensity: VisualDensity.compact,
