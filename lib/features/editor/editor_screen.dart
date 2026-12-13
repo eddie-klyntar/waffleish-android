@@ -1838,8 +1838,8 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
   String _formatTimestamp(DateTime value) {
     final local = value.toLocal();
     String two(int number) => number.toString().padLeft(2, '0');
-    return '\${local.year}-\${two(local.month)}-\${two(local.day)} '
-        '\${two(local.hour)}:\${two(local.minute)}';
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
   }
 
   String _entrySummary(RecoveryEntry entry) {
@@ -1854,8 +1854,8 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
         activeIndex < 0 ? 'Empty session' : documents[activeIndex].name;
     final dirtyText = dirtyCount == 0
         ? 'all saved'
-        : '\$dirtyCount modified';
-    return '\${documents.length} document(s) · \$dirtyText · active: \$activeName';
+        : '$dirtyCount modified';
+    return '${documents.length} document(s) · $dirtyText · active: $activeName';
   }
 
   Future<void> _createCheckpoint() async {
@@ -1958,7 +1958,7 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete recovery point?'),
         content: Text(
-          'Delete the recovery point from \${_formatTimestamp(entry.createdAt)}?',
+          'Delete the recovery point from ${_formatTimestamp(entry.createdAt)}?',
         ),
         actions: [
           TextButton(
@@ -2032,7 +2032,7 @@ class _RecoveryHistoryDialogState extends State<_RecoveryHistoryDialog> {
               children: [
                 Expanded(
                   child: Text(
-                    '\${_entries.length} saved recovery point(s)',
+                    '${_entries.length} saved recovery point(s)',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
@@ -2171,7 +2171,7 @@ class _RecoveryCompareDialog extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Recovery point: \${recoveredAt.toLocal()}',
+              'Recovery point: ${recoveredAt.toLocal()}',
               style: Theme.of(context).textTheme.labelSmall,
             ),
             const Divider(height: 20),
