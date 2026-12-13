@@ -324,6 +324,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _documents[_activeIndex] = document.copyWith(
         content: value,
+        selectionBaseOffset: _selectionBase(_editor.value),
+        selectionExtentOffset: _selectionExtent(_editor.value),
         isDirty: _isDirtyAfterEdit(document, value),
       );
       _refreshSuggestions(value, _editor.selection);
@@ -1008,7 +1010,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final document = _documents[index];
     final name = await _requestDocumentName(document.name);
     if (!mounted || name == null || name == document.name) return;
-    if (name.isEmpty || name.contains('/') || name.contains(r'\\')) {
+    if (name.isEmpty || name.contains('/') || name.contains(String.fromCharCode(92))) {
       _message('Enter a valid document name without folder separators.');
       return;
     }
