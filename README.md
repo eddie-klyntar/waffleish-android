@@ -2,7 +2,7 @@
 
 A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The desktop Wails v2 / Go application remains a separate product; this repository is an Android-focused implementation of its plain-text editing philosophy and Minimal Mode direction.
 
-> **Development status:** version 0.4.0 adds timestamped recovery history, restore and compare, bounded retention, safer cleanup, per-document cursor restoration, and expanded document management. The v0.3.0 file workflows and durable multi-document session recovery remain in place. The Android edition is still a staged port, not feature-parity with desktop.
+> **Development status:** v0.6.0 is in progress. The typography foundation now supports separate interface/editor fonts, private TTF/OTF imports, line spacing, letter spacing, editor margins, live preview and Apply/Cancel. The exact desktop appearance catalogues are not yet ported; the original desktop source bundle is required to preserve all 100 themes and 162 interface styles without inventing replacements. v0.3.0, v0.4.0 and v0.5.0 are merged into `main`.
 
 ## Current implementation
 
@@ -27,7 +27,9 @@ A native Android edition of **Waffleish**, rebuilt with Flutter and Dart. The de
 - Context-aware, document-local completion: recurring words, identifiers and declarations are ranked from the active document; markup tags are suggested while typing tag names in HTML, XML, SVG, JSX, Vue and Svelte files; CSS classes are sourced from local class/className attributes and selectors.
 - Cursor-aware completion refreshes when the caret moves and never mixes suggestions across open documents. Suggestions are inserted only after an explicit tap.
 - Optional automatic closing markup tags inserts the matching closer when > is typed. It is disabled by default and skips void/self-closing elements, unfinished quoted attributes and existing matching closers.
-- Editor text-size control and live line, word and character statistics.
+- A transactional Typography Studio with independent interface/editor font choices, private TTF/OTF import, editor size, line height, letter spacing and margins. Preview is live; Apply persists and Cancel restores the previous settings.
+- Imported fonts are stored in app-private storage, capped at 20 MiB per font, 20 fonts and 100 MiB total; they are not installed system-wide.
+- Live line, word and character statistics.
 - GitHub Actions builds universal APK, ABI-split APKs, and an Android App Bundle.
 
 ## Desktop feature parity
@@ -46,8 +48,8 @@ The supplied desktop source archive and its DEVELOPMENT_STATUS.md describe a lar
 | Clipboard actions | Native editor actions | Select All, Cut, Copy, Paste implemented |
 | Autosave / recovery | Autosave, snapshots and recovery history | App-private session checkpoints, bounded recovery history, restore/compare and cleanup implemented |
 | Encoding and line endings | UTF-8, UTF-8 BOM, UTF-16 LE/BE, Windows-1252, ISO-8859-1; CRLF/LF/CR | Supported encodings and detected newline styles implemented |
-| Themes and styles | 100 colour themes and 162 interface styles in the supplied desktop status | Mobile theme system planned |
-| Typography | Detailed per-target typography settings | Basic editor size control |
+| Themes and styles | 100 colour themes and 162 interface styles (115 structural, 47 expressive) | Exact catalogue port pending the current desktop source bundle; themes and styles remain separate |
+| Typography | Detailed per-target typography settings | Independent interface/editor font, imported TTF/OTF, size, line/letter spacing, margins, live preview and Apply/Cancel |
 
 ## Android roadmap
 

@@ -1,15 +1,23 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueKey;
-import 'package:material_ui/material_ui.dart' show TextField;
+import 'package:material_ui/material_ui.dart' show Text, TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waffleish/app/waffleish_app.dart';
+import 'package:waffleish/core/appearance_catalog.dart';
 
 const _pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late Directory supportDirectory;
+  late AppearanceCatalog testCatalog;
+
+  setUpAll(() async {
+    testCatalog = await AppearanceCatalog.load();
+  });
 
   setUp(() async {
     supportDirectory = await Directory.systemTemp.createTemp('waffleish-test-');
@@ -32,22 +40,44 @@ void main() {
     }
   });
 
-  Future<void> pumpReadyEditor(WidgetTester tester) async {
-    await tester.pumpWidget(const WaffleishApp());
+  Future<void> pumpReadyEditor(
+    WidgetTester tester, {
+    bool exerciseBundledStartup = false,
+  }) async {
+    await tester.pumpWidget(
+      exerciseBundledStartup
+          ? const WaffleishApp()
+          : WaffleishApp(catalog: testCatalog),
+    );
+
+    // The production-startup test has to wait for the async asset bundle and
+    // session restore. Editor behaviour tests use the same validated,
+    // immutable catalogue loaded once in setUpAll, so they stay focused on
+    // editing rather than repeating asset I/O.
     for (var attempt = 0;
-        attempt < 20 && find.text('waffleish').evaluate().isEmpty;
+        attempt < 40 && find.text('waffleish').evaluate().isEmpty;
         attempt++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
     }
-    expect(find.text('waffleish'), findsOneWidget);
+
+    final visibleTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((widget) => widget.data ?? widget.textSpan?.toPlainText() ?? '')
+        .where((value) => value.isNotEmpty)
+        .join(' | ');
+    expect(
+      find.text('waffleish'),
+      findsOneWidget,
+      reason: 'Editor did not finish startup. Rendered text: $visibleTexts',
+    );
     expect(find.text('Start writing…'), findsOneWidget);
   }
 
   testWidgets('renders the Waffleish editor after session restore', (tester) async {
-    await pumpReadyEditor(tester);
+    await pumpReadyEditor(tester, exerciseBundledStartup: true);
   });
 
   Future<void> sendControlShortcut(
