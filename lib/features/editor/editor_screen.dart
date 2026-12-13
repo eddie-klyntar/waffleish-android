@@ -547,6 +547,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TextField(
+                      key: const ValueKey('find-query-field'),
                       controller: query,
                       autofocus: true,
                       decoration: const InputDecoration(
@@ -557,6 +558,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     ),
                     const SizedBox(height: 10),
                     TextField(
+                      key: const ValueKey('replace-value-field'),
                       controller: replacement,
                       decoration: const InputDecoration(
                         labelText: 'Replace with',
@@ -941,6 +943,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     () => unawaited(_showFindReplace()),
               },
               child: TextField(
+                key: const ValueKey('editor-text-field'),
                 controller: _editor,
                 focusNode: _focus,
                 expands: true,

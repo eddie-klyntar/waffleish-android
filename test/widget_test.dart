@@ -56,10 +56,21 @@ void main() {
     await pumpReadyEditor(tester);
   });
 
+  Future<void> sendControlShortcut(
+    WidgetTester tester,
+    LogicalKeyboardKey key,
+  ) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(key);
+    await tester.sendKeyUpEvent(key);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
   testWidgets('undo and redo restore the active document text', (tester) async {
     await pumpReadyEditor(tester);
 
-    final editorFinder = find.byType(TextField).first;
+    final editorFinder = find.byKey(const ValueKey('editor-text-field'));
     await tester.tap(editorFinder);
     await tester.enterText(editorFinder, 'hello world');
     await tester.pump();
@@ -67,51 +78,40 @@ void main() {
     final controller = tester.widget<TextField>(editorFinder).controller!;
     expect(controller.text, 'hello world');
 
-    await openOverflow(tester);
-    expect(find.text('Undo'), findsOneWidget);
-    await tester.tap(find.text('Undo').first);
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
+    await sendControlShortcut(tester, LogicalKeyboardKey.keyZ);
     expect(controller.text, '');
 
-    await openOverflow(tester);
-    expect(find.text('Redo'), findsOneWidget);
-    await tester.tap(find.text('Redo').first);
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
+    await sendControlShortcut(tester, LogicalKeyboardKey.keyY);
     expect(controller.text, 'hello world');
   });
 
   testWidgets('find and replace all is one undoable editing operation', (tester) async {
     await pumpReadyEditor(tester);
 
-    final editorFinder = find.byType(TextField).first;
+    final editorFinder = find.byKey(const ValueKey('editor-text-field'));
     await tester.tap(editorFinder);
     await tester.enterText(editorFinder, 'hello hello');
     await tester.pump();
     final controller = tester.widget<TextField>(editorFinder).controller!;
 
-    await openOverflow(tester);
-    await tester.tap(find.text('Find & Replace').first);
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    expect(find.text('Replace all'), findsOneWidget);
+    await sendControlShortcut(tester, LogicalKeyboardKey.keyH);
+    expect(find.text('Find & Replace'), findsOneWidget);
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(1), 'hello');
-    await tester.enterText(fields.at(2), 'bye');
+    final queryField = find.byKey(const ValueKey('find-query-field'));
+    final replacementField = find.byKey(const ValueKey('replace-value-field'));
+    expect(queryField, findsOneWidget);
+    expect(replacementField, findsOneWidget);
+
+    await tester.enterText(queryField, 'hello');
+    await tester.enterText(replacementField, 'bye');
     await tester.pump();
     await tester.tap(find.text('Replace all'));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(controller.text, 'bye bye');
 
     await tester.tap(find.text('Close'));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
-    await openOverflow(tester);
-    await tester.tap(find.text('Undo').first);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await sendControlShortcut(tester, LogicalKeyboardKey.keyZ);
     expect(controller.text, 'hello hello');
   });
 }
