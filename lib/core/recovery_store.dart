@@ -23,14 +23,17 @@ class RecoveryStore {
   RecoveryStore({
     required this.directory,
     this.maxSnapshots = 20,
+    this.maxStorageBytes = 64 * 1024 * 1024,
     this.retention = const Duration(days: 30),
     this.minimumInterval = const Duration(minutes: 5),
   })  : assert(maxSnapshots > 0),
+        assert(maxStorageBytes > 0),
         assert(!retention.isNegative),
         assert(!minimumInterval.isNegative);
 
   final Directory directory;
   final int maxSnapshots;
+  final int maxStorageBytes;
   final Duration retention;
   final Duration minimumInterval;
 
@@ -233,11 +236,24 @@ class RecoveryStore {
     final entries = await _listUnlocked();
     final cutoff = now.subtract(retention);
     final keep = <String>{};
+    var retainedBytes = 0;
 
     for (final entry in entries) {
       if (entry.createdAt.isBefore(cutoff)) continue;
       if (keep.length >= maxSnapshots) continue;
-      keep.add(entry.id);
+
+      var size = 0;
+      try {
+        size = await _committedFile(entry.id).length();
+      } catch (_) {
+        // A missing file will be ignored by the cleanup pass below.
+      }
+      // Always protect the newest valid recovery point, even when that
+      // single checkpoint is larger than the configured budget.
+      if (keep.isEmpty || retainedBytes + size <= maxStorageBytes) {
+        keep.add(entry.id);
+        retainedBytes += size;
+      }
     }
 
     if (!await directory.exists()) return;
