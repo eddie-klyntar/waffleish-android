@@ -85,6 +85,10 @@ class RecoveryStore {
       });
 
       final temporary = _pendingFile(id);
+      await _cleanupUnlocked(
+        capturedAt,
+        reserveBytes: utf8.encode(wrapper).length,
+      );
       await temporary.writeAsString(wrapper, flush: true);
       await temporary.rename(_committedFile(id).path);
 
@@ -232,15 +236,19 @@ class RecoveryStore {
     return entries;
   }
 
-  Future<void> _cleanupUnlocked(DateTime now) async {
+  Future<void> _cleanupUnlocked(
+    DateTime now, {
+    int reserveBytes = 0,
+  }) async {
     final entries = await _listUnlocked();
     final cutoff = now.subtract(retention);
     final keep = <String>{};
     var retainedBytes = 0;
+    final retainedLimit = reserveBytes > 0 ? maxSnapshots - 1 : maxSnapshots;
 
     for (final entry in entries) {
       if (entry.createdAt.isBefore(cutoff)) continue;
-      if (keep.length >= maxSnapshots) continue;
+      if (keep.length >= retainedLimit) continue;
 
       var size = 0;
       try {
@@ -248,9 +256,12 @@ class RecoveryStore {
       } catch (_) {
         // A missing file will be ignored by the cleanup pass below.
       }
-      // Always protect the newest valid recovery point, even when that
-      // single checkpoint is larger than the configured budget.
-      if (keep.isEmpty || retainedBytes + size <= maxStorageBytes) {
+      final fitsBudget =
+          retainedBytes + size + reserveBytes <= maxStorageBytes;
+      // During a new write, reserve room for the incoming checkpoint before
+      // pruning. During ordinary cleanup, preserve the newest valid point
+      // even when that one checkpoint exceeds the configured budget.
+      if (fitsBudget || (reserveBytes == 0 && keep.isEmpty)) {
         keep.add(entry.id);
         retainedBytes += size;
       }
