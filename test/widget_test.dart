@@ -117,19 +117,19 @@ void main() {
     final initialStyle = tester.widget<TextField>(editor).style!;
 
     await tester.tap(find.byTooltip('Appearance Studio'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Typography Studio'), findsOneWidget);
 
     final sliders = find.byType(Slider);
     expect(sliders, findsNWidgets(5));
     await tester.drag(sliders.first, const Offset(100, 0));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final previewStyle = tester.widget<TextField>(editor).style!;
     expect(previewStyle.fontSize, isNot(initialStyle.fontSize));
 
     await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final revertedStyle = tester.widget<TextField>(editor).style!;
     expect(revertedStyle.fontSize, initialStyle.fontSize);
@@ -144,15 +144,15 @@ void main() {
 
     final editor = find.byKey(const ValueKey('editor-text-field'));
     await tester.tap(find.byTooltip('Appearance Studio'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final sliders = find.byType(Slider);
     await tester.drag(sliders.first, const Offset(100, 0));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
     final previewSize = tester.widget<TextField>(editor).style!.fontSize!;
 
     await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final file = File('${supportDirectory.path}/appearance/typography.json');
     expect(await file.exists(), isTrue);
