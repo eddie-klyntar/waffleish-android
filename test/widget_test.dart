@@ -34,6 +34,7 @@ void main() {
 
   Future<void> pumpReadyEditor(WidgetTester tester) async {
     await tester.pumpWidget(const WaffleishApp());
+    await tester.pumpAndSettle();
     for (var attempt = 0;
         attempt < 20 && find.text('waffleish').evaluate().isEmpty;
         attempt++) {
