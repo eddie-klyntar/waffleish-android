@@ -96,15 +96,25 @@ The Android version follows the desktop product's capabilities, but its navigati
 
 ### 0.6.0 — Appearance and typography
 
-**Focus:** a coherent mobile appearance system rather than a literal port of desktop window styles.
+**Status:** typography foundation implemented in source; exact theme/style catalogue port and full appearance validation remain open.
 
-- Curated colour themes designed for phone OLED/LCD displays and readable contrast.
-- Typography controls beyond size: font family, line spacing and editor margins where the platform supports them.
-- Separate editor appearance from interface density and control styling.
-- Preview / Apply / Cancel behaviour for batches of appearance changes.
-- Optional import/export of appearance profiles after the internal model is stable.
+**Catalogues are separate contracts:** the desktop baseline documents 100 built-in colour themes and 162 interface styles, split into 115 structural and 47 expressive styles. Android must preserve these as two independent catalogues. Do not replace them with a smaller invented set or turn a theme into a style. The current desktop `waffleish.zip` and its `DEVELOPMENT_STATUS.md` / catalogue implementation are required to port exact names, IDs, tokens and style behaviour. The older GlassPad predecessor archives are not the source of truth.
 
-**Completion gate:** theme changes do not affect document content; contrast and text scaling are checked; settings survive app restarts.
+**Typography foundation now in source**
+- Persist independent application/interface and editor font choices.
+- Import TrueType (.ttf) and OpenType (.otf) files into Waffleish's app-private font storage; validate file signatures and apply bounded file/count/storage limits. Imported fonts are not installed system-wide.
+- Restore registered fonts on launch and fall back safely if a stored font is missing or cannot load.
+- Adjust editor size, line height, letter spacing, horizontal editor margins and top margin without changing document contents.
+- Preview changes live in the editor. Apply commits a settings batch; Cancel restores the pre-preview settings and removes fonts imported only during the cancelled batch.
+- Improve the app wordmark hierarchy and animate document-title changes.
+
+**Still required for this milestone**
+- Port all 100 exact desktop colour themes and 162 exact structural/expressive interface styles as independent registries with the matching Liquid Glass / Minimal Liquid Glass material controls.
+- Implement the desktop Appearance Studio transaction model for appearance changes, including preview, apply, cancel, and undo/redo, without conflating theme and style.
+- Add accurate previews, search/filtering, persistence and migration for both catalogues.
+- Validate contrast, font fallback, Android text scaling, reduced motion and performance on real devices.
+
+**Completion gate:** source catalogue parity is verified against desktop IDs/names/definitions; theme and style selections remain independent; cancel leaves no persisted changes; custom fonts restore safely; formatting, analysis, tests and APK/AAB builds pass; real-device contrast, IME and performance checks are recorded.
 
 ### 0.7.0 — Device workflows and accessibility
 
