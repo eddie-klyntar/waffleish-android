@@ -34,15 +34,18 @@ void main() {
 
   Future<void> pumpReadyEditor(WidgetTester tester) async {
     await tester.pumpWidget(const WaffleishApp());
-    await tester.pumpAndSettle();
+
+    // The app displays an indeterminate progress indicator while the bundled
+    // appearance catalogue loads. pumpAndSettle would wait forever for it.
     for (var attempt = 0;
-        attempt < 20 && find.text('waffleish').evaluate().isEmpty;
+        attempt < 40 && find.text('waffleish').evaluate().isEmpty;
         attempt++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
     }
+
     expect(find.text('waffleish'), findsOneWidget);
     expect(find.text('Start writing…'), findsOneWidget);
   }
@@ -109,6 +112,4 @@ void main() {
     await sendControlShortcut(tester, LogicalKeyboardKey.keyZ);
     expect(controller.text, 'hello hello');
   });
-
-
 }
