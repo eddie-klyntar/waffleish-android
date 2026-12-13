@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1785,9 +1784,29 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       appBar: AppBar(
         titleSpacing: 16,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('waffleish', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.5)),
-          Text(document.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white54)),
+          const Text(
+            'waffleish',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 19,
+              letterSpacing: -0.6,
+            ),
+          ),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: Text(
+              document.name,
+              key: ValueKey(document.id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Colors.white54,
+                    letterSpacing: 0.15,
+                  ),
+            ),
+          ),
         ]),
         actions: [
           IconButton(tooltip: 'New document', onPressed: _newDocument, icon: const Icon(Icons.add)),
