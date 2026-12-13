@@ -9,6 +9,10 @@ void main() {
   late AppearanceCatalog catalog;
   setUpAll(() async { catalog = await AppearanceCatalog.load(); });
 
+  test('reuses the decoded immutable catalogue', () async {
+    expect(await AppearanceCatalog.load(), same(catalog));
+  });
+
   test('ports the complete desktop catalogues', () {
     expect(catalog.themes, hasLength(100));
     expect(catalog.styles, hasLength(162));

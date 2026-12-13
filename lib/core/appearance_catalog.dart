@@ -92,6 +92,12 @@ class AppearanceCatalog {
     'assets/appearance/catalogue_parts/part17.txt',
   ];
   static const expectedThemeCount = 100, expectedStyleCount = 162;
+  static Future<AppearanceCatalog>? _cached;
+
+  /// The built-in catalogue is immutable, so decode the bundled asset once.
+  /// Reusing this future avoids repeating 18 asset reads for each app instance.
+  static Future<AppearanceCatalog> load() => _cached ??= _load();
+
   static const expectedStructuralStyleCount = 115, expectedExpressiveStyleCount = 47;
   final List<ThemeDefinition> themes;
   final List<StyleDefinition> styles;
@@ -101,7 +107,7 @@ class AppearanceCatalog {
   StyleDefinition styleNamed(String name) => styles.firstWhere((item) => item.name == name,
     orElse: () => styles.firstWhere((item) => item.name == 'Classic Notepad'));
 
-  static Future<AppearanceCatalog> load() async {
+  static Future<AppearanceCatalog> _load() async {
     final encodedParts = await Future.wait(assetPaths.map(rootBundle.loadString));
     final compressedBytes = base64.decode(encodedParts.join().trim());
     final decoded = jsonDecode(utf8.decode(gzip.decode(compressedBytes)));
