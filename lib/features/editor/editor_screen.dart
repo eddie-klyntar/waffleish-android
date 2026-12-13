@@ -226,6 +226,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         }
       } catch (error) {
         debugPrint('Waffleish recovery checkpoint failed: $error');
+        if (createRecoverySnapshot) {
+          _message('Could not create a recovery point. Check available storage.');
+        }
       }
     }
   }
