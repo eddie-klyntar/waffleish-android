@@ -1,7 +1,7 @@
 name: waffleish
 description: Minimal plain-text editor for Android, built with Flutter and Dart.
 publish_to: none
-version: 0.3.0+5
+version: 0.4.0+6
 
 environment:
   sdk: '>=3.11.0 <4.0.0'
