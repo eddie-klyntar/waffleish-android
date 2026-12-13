@@ -90,6 +90,8 @@ abstract final class TextFileCodec {
       hasBom = true;
       offset = 2;
       encoding = TextEncoding.utf16Be;
+    } else if (fallbackEncoding == null) {
+      encoding = _detectUtf16WithoutBom(bytes) ?? TextEncoding.utf8;
     }
 
     final payload = Uint8List.sublistView(bytes, offset);
@@ -155,6 +157,28 @@ abstract final class TextFileCodec {
 
   static String normalizeLineEndings(String text) =>
       text.replaceAll(RegExp(r'\r\n|\r|\n'), '\n');
+
+  static TextEncoding? _detectUtf16WithoutBom(Uint8List bytes) {
+    if (bytes.length < 4 || bytes.length.isOdd) return null;
+
+    final pairs = bytes.length ~/ 2;
+    var evenZeros = 0;
+    var oddZeros = 0;
+    for (var i = 0; i < bytes.length; i += 2) {
+      if (bytes[i] == 0) evenZeros++;
+      if (bytes[i + 1] == 0) oddZeros++;
+    }
+
+    final likelyZeros = (pairs * 0.6).ceil();
+    final fewZeros = (pairs * 0.2).floor();
+    if (oddZeros >= likelyZeros && evenZeros <= fewZeros) {
+      return TextEncoding.utf16Le;
+    }
+    if (evenZeros >= likelyZeros && oddZeros <= fewZeros) {
+      return TextEncoding.utf16Be;
+    }
+    return null;
+  }
 
   static bool _startsWith(List<int> bytes, List<int> prefix) {
     if (bytes.length < prefix.length) return false;
